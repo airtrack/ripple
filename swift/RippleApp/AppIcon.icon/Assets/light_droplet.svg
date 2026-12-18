@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <radialGradient id="dg" cx="35%" cy="36%" r="68%">
+      <stop offset="0%" stop-color="#3C4352" stop-opacity="0.95"/>
+      <stop offset="36%" stop-color="#1A1E26" stop-opacity="0.98"/>
+      <stop offset="74%" stop-color="#0D0F14" stop-opacity="1.00"/>
+      <stop offset="100%" stop-color="#07080B" stop-opacity="1.00"/>
+    </radialGradient>
+    <radialGradient id="swirl" cx="34%" cy="46%" r="44%">
+      <stop offset="0%" stop-color="#848EA2" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#848EA2" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="dc">
+      <path d="M 509.60 217.20 Q 512.00 212.80, 514.40 217.20 C 537.44 294.92, 587.01 345.04, 613.89 438.78 A 106.00 106.00 0 1 1 410.11 438.78 C 436.99 345.04, 486.56 294.92, 509.60 217.20 Z"/>
+    </clipPath>
+  </defs>
+  <path d="M 509.60 217.20 Q 512.00 212.80, 514.40 217.20 C 537.44 294.92, 587.01 345.04, 613.89 438.78 A 106.00 106.00 0 1 1 410.11 438.78 C 436.99 345.04, 486.56 294.92, 509.60 217.20 Z" fill="url(#dg)"/>
+  <ellipse cx="470" cy="442" rx="84" ry="118" transform="rotate(-14 470 442)" fill="url(#swirl)" clip-path="url(#dc)"/>
+</svg>

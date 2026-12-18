@@ -1,0 +1,145 @@
+name: Ripple
+options:
+  bundleIdPrefix: com.ripple
+  deploymentTarget:
+    macOS: "26.0"
+  xcodeVersion: "27.0"
+  createIntermediateGroups: true
+  defaultConfig: Debug
+  developmentLanguage: en
+  knownRegions:
+    - en
+    - zh-Hans
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "-"
+    ENABLE_HARDENED_RUNTIME: NO
+
+targets:
+  RippleCore:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: swift/RippleCore
+    dependencies:
+      - framework: swift/Frameworks/RippleEngineFFIInternal.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_NAME: RippleCore
+        DEFINES_MODULE: YES
+
+  Ripple:
+    type: application
+    platform: macOS
+    sources:
+      - path: swift/RippleApp
+        excludes:
+          - Info.plist
+          - Ripple.entitlements
+          - AppIcon.icon
+      - path: swift/RippleApp/AppIcon.icon
+        type: file
+        buildPhase: resources
+    dependencies:
+      - target: RippleCore
+      - framework: swift/Frameworks/RippleEngineFFIInternal.xcframework
+        embed: false
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: CoreFoundation.framework
+      - sdk: libiconv.tbd
+      - sdk: libc++.tbd
+    info:
+      path: swift/RippleApp/Info.plist
+      properties:
+        CFBundleDisplayName: Ripple
+        CFBundleName: Ripple
+        CFBundleDevelopmentRegion: "$(DEVELOPMENT_LANGUAGE)"
+        CFBundleLocalizations:
+          - en
+          - zh-Hans
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSApplicationCategoryType: public.app-category.utilities
+        LSMinimumSystemVersion: "26.0"
+        NSHighResolutionCapable: true
+        NSPrincipalClass: NSApplication
+        CFBundleURLTypes:
+          - CFBundleURLName: Magnet Link
+            CFBundleURLSchemes:
+              - magnet
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: BitTorrent Document
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Default
+            CFBundleTypeIconFile: TorrentDocument
+            CFBundleTypeIconSystemGenerated: 1
+            LSItemContentTypes:
+              - org.bittorrent.torrent
+            CFBundleTypeExtensions:
+              - torrent
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: org.bittorrent.torrent
+            UTTypeDescription: BitTorrent Document
+            UTTypeConformsTo:
+              - public.data
+            UTTypeIcons:
+              UTTypeIconBadgeName: TorrentDocumentBadge
+              UTTypeIconText: TORRENT
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - torrent
+              public.mime-type:
+                - application/x-bittorrent
+    entitlements:
+      path: swift/RippleApp/Ripple.entitlements
+      properties:
+        com.apple.security.app-sandbox: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ripple.app
+        PRODUCT_NAME: Ripple
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        COMBINE_HIDPI_IMAGES: YES
+        OTHER_LDFLAGS: "$(inherited) -lc++ -liconv"
+
+  RippleCoreTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: swift/RippleTests
+    dependencies:
+      - target: RippleCore
+      - framework: swift/Frameworks/RippleEngineFFIInternal.xcframework
+        embed: false
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: CoreFoundation.framework
+      - sdk: libiconv.tbd
+      - sdk: libc++.tbd
+    settings:
+      base:
+        PRODUCT_NAME: RippleCoreTests
+        GENERATE_INFOPLIST_FILE: YES
+        OTHER_LDFLAGS: "$(inherited) -lc++ -liconv"
+
+schemes:
+  Ripple:
+    build:
+      targets:
+        Ripple: all
+        RippleCoreTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - RippleCoreTests
+    archive:
+      config: Release

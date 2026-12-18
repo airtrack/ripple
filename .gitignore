@@ -1,0 +1,15 @@
+# Rust build artifacts
+/crates/target/
+/crates/Cargo.lock
+
+# Generated Swift bindings & XCFramework
+/swift/RippleCore/Generated/
+/swift/Frameworks/*.xcframework
+
+# Xcode
+.DS_Store
+*.xcodeproj
+xcuserdata/
+DerivedData/
+build/
+.build/

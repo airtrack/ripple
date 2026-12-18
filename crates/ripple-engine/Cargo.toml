@@ -1,0 +1,16 @@
+[package]
+name = "ripple-engine"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["staticlib", "cdylib", "lib"]
+name = "ripple_engine"
+
+[dependencies]
+anyhow = "1.0"
+librqbit = { version = "9.1.0", default-features = false, features = ["default-tls"] }
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+uniffi = { version = "0.32" }
+url = { version = "2", default-features = false }

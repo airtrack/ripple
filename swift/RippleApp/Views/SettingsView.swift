@@ -1,0 +1,469 @@
+import AppKit
+import RippleCore
+import SwiftUI
+
+struct SettingsView: View {
+    @Bindable var store: TorrentStore
+
+    @State private var draft: RippleSettings = RippleSettings()
+    @State private var hasInitialized = false
+    @State private var ratioLimitEnabled = false
+    @State private var ratioLimitText = "2.0"
+    @State private var downloadLimitEnabled = false
+    @State private var downloadLimitKbpsText = "10240"
+    @State private var uploadLimitEnabled = false
+    @State private var uploadLimitKbpsText = "2048"
+    @State private var statusFeedback: String?
+    @State private var saveErrorMessage: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TabView {
+                generalTab
+                    .tabItem {
+                        Label("General", systemImage: "gearshape")
+                    }
+
+                bandwidthTab
+                    .tabItem {
+                        Label("Bandwidth & Peers", systemImage: "speedometer")
+                    }
+
+                networkTab
+                    .tabItem {
+                        Label("Network & Proxy", systemImage: "network")
+                    }
+
+                discoveryTab
+                    .tabItem {
+                        Label("Discovery & Filter", systemImage: "antenna.radiowaves.left.and.right")
+                    }
+            }
+            .padding(.top, 12)
+            .padding(.horizontal, 18)
+
+            Divider()
+
+            footerBar
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+        }
+        .frame(width: 580, height: 530)
+        .onAppear {
+            if !hasInitialized {
+                syncDraftFromStore()
+                hasInitialized = true
+            }
+        }
+        .onChange(of: store.settings) { _, _ in
+            if !hasChanges {
+                syncDraftFromStore()
+            }
+        }
+    }
+
+    private var generalTab: some View {
+        Form {
+            Section("Download Directory") {
+                HStack(spacing: 8) {
+                    TextField("Default save folder", text: $draft.downloadDirectoryPath)
+                        .textFieldStyle(.roundedBorder)
+
+                    Button("Change…") {
+                        chooseDownloadDirectory()
+                    }
+
+                    Button {
+                        NSWorkspace.shared.open(draft.effectiveDownloadURL)
+                    } label: {
+                        Image(systemName: "folder")
+                    }
+                    .help("Open in Finder")
+                }
+
+                Text("Changing the default download directory restarts the engine to update global paths.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Defaults & System Integration") {
+                Toggle("Start newly added tasks paused by default", isOn: $draft.startPausedByDefault)
+                Toggle("Prevent Mac from sleeping during active transfers", isOn: $draft.preventSleepWhileActive)
+                Toggle("Send macOS notification when download completes", isOn: $draft.notifyOnDownloadComplete)
+                Toggle("Show live upload / download speeds on Dock icon", isOn: $draft.showDockSpeedBadges)
+                Toggle("Enable FastResume (skip full hash check on restart)", isOn: $draft.enableFastresume)
+            }
+
+            Section("Seeding Management (App-Level)") {
+                Toggle("Auto-pause seeding when target share ratio is reached", isOn: $ratioLimitEnabled)
+                    .onChange(of: ratioLimitEnabled) { _, enabled in
+                        syncRatioToDraft(enabled: enabled, text: ratioLimitText)
+                    }
+
+                if ratioLimitEnabled {
+                    HStack {
+                        Text("Target Share Ratio")
+                        Spacer()
+                        TextField("e.g. 2.0", text: $ratioLimitText)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 90)
+                            .multilineTextAlignment(.trailing)
+                            .onChange(of: ratioLimitText) { _, newValue in
+                                syncRatioToDraft(enabled: ratioLimitEnabled, text: newValue)
+                            }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var bandwidthTab: some View {
+        Form {
+            Section("Global Rate Limits (Applied Immediately)") {
+                Toggle("Limit global download speed", isOn: $downloadLimitEnabled)
+                    .onChange(of: downloadLimitEnabled) { _, enabled in
+                        syncDownloadLimitToDraft(enabled: enabled, text: downloadLimitKbpsText)
+                    }
+
+                if downloadLimitEnabled {
+                    HStack {
+                        Text("Max Download Speed (KB/s)")
+                        Spacer()
+                        TextField("KB/s", text: $downloadLimitKbpsText)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 110)
+                            .multilineTextAlignment(.trailing)
+                            .onChange(of: downloadLimitKbpsText) { _, text in
+                                syncDownloadLimitToDraft(enabled: downloadLimitEnabled, text: text)
+                            }
+                    }
+                }
+
+                Toggle("Limit global upload speed", isOn: $uploadLimitEnabled)
+                    .onChange(of: uploadLimitEnabled) { _, enabled in
+                        syncUploadLimitToDraft(enabled: enabled, text: uploadLimitKbpsText)
+                    }
+
+                if uploadLimitEnabled {
+                    HStack {
+                        Text("Max Upload Speed (KB/s)")
+                        Spacer()
+                        TextField("KB/s", text: $uploadLimitKbpsText)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 110)
+                            .multilineTextAlignment(.trailing)
+                            .onChange(of: uploadLimitKbpsText) { _, text in
+                                syncUploadLimitToDraft(enabled: uploadLimitEnabled, text: text)
+                            }
+                    }
+                }
+            }
+
+            Section("Connections & Concurrency (Requires Engine Restart)") {
+                Stepper(
+                    RippleL10n.format("Default Max Peers per Task: %lld", Int64(draft.defaultPeerLimit)),
+                    value: $draft.defaultPeerLimit,
+                    in: 8...512,
+                    step: 8
+                )
+
+                Stepper(
+                    RippleL10n.format("Concurrent Init / Hash Checks: %lld", Int64(draft.concurrentInitLimit)),
+                    value: $draft.concurrentInitLimit,
+                    in: 1...16
+                )
+
+                Stepper(
+                    RippleL10n.format("Peer Connect Timeout: %lld s", Int64(draft.connectTimeoutSeconds)),
+                    value: $draft.connectTimeoutSeconds,
+                    in: 3...60
+                )
+
+                Stepper(
+                    RippleL10n.format("Max Request Window per Peer: %lld", Int64(draft.maxRequestWindow)),
+                    value: $draft.maxRequestWindow,
+                    in: 16...512,
+                    step: 16
+                )
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var networkTab: some View {
+        Form {
+            Section("Listen Port & Transport (Requires Engine Restart)") {
+                Toggle("Use fixed listen port", isOn: $draft.useFixedListenPort)
+
+                if draft.useFixedListenPort {
+                    HStack {
+                        Text("Listen Port (TCP / uTP)")
+                        Spacer()
+                        TextField("6881", value: $draft.listenPort, format: .number.grouping(.never))
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 90)
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+
+                Toggle("Enable uTP protocol (BEP-29)", isOn: $draft.enableUtp)
+                Toggle("Enable UPnP automatic port forwarding", isOn: $draft.enableUpnp)
+                Toggle("IPv4 only", isOn: $draft.ipv4Only)
+            }
+
+            Section("SOCKS5 Outbound Proxy (Requires Engine Restart)") {
+                TextField(
+                    "e.g. socks5://127.0.0.1:1080 or socks5h://user:pass@host:port",
+                    text: $draft.proxyURL
+                )
+                .textFieldStyle(.roundedBorder)
+
+                Text("Leave empty for direct connection; supports socks5:// (local DNS) and socks5h:// (proxy DNS).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var discoveryTab: some View {
+        Form {
+            Section("Peer Discovery (Requires Engine Restart)") {
+                Toggle("Enable DHT (Distributed Hash Table)", isOn: $draft.enableDht)
+                Toggle("Enable LSD (Local Service Discovery)", isOn: $draft.enableLsd)
+                Toggle("Enable Tracker announcements", isOn: $draft.enableTrackers)
+            }
+
+            Section("Global Default Trackers (one URL per line)") {
+                MultilineTextEditor(
+                    text: $draft.defaultTrackersText,
+                    fontSize: NSFont.smallSystemFontSize,
+                    height: 92
+                )
+            }
+
+            Section("IP Blocklist URL (Optional)") {
+                TextField("https://... blocklist URL", text: $draft.blocklistURL)
+                    .textFieldStyle(.roundedBorder)
+
+                Text("Note: the engine fetches this blocklist at startup; make sure the URL is reachable.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var footerBar: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                if let err = validationError ?? saveErrorMessage {
+                    Text(err)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .lineLimit(2)
+                } else {
+                    Text(footerStatusText)
+                        .font(.caption)
+                        .foregroundStyle(needsRestart ? .orange : .secondary)
+                }
+
+                if let statusFeedback, validationError == nil, saveErrorMessage == nil {
+                    Text(statusFeedback)
+                        .font(.caption2)
+                        .foregroundStyle(.green)
+                }
+            }
+
+            Spacer()
+
+            Button("Reset Defaults") {
+                draft = RippleSettings()
+                syncLocalInputFields(from: draft)
+                statusFeedback = nil
+                saveErrorMessage = nil
+            }
+            .disabled(draft == RippleSettings() && validationError == nil)
+
+            Button("Revert") {
+                syncDraftFromStore()
+                statusFeedback = nil
+                saveErrorMessage = nil
+            }
+            .disabled(!hasChanges && validationError == nil)
+
+            Button {
+                applyDraft()
+            } label: {
+                if store.isRestartingEngine {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Text(
+                        needsRestart
+                            ? RippleL10n.string("Save & Restart Engine")
+                            : RippleL10n.string("Save & Apply")
+                    )
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!hasChanges || validationError != nil || store.isRestartingEngine)
+        }
+    }
+
+    private var validationError: String? {
+        if ratioLimitEnabled {
+            guard let parsed = Double(ratioLimitText.trimmingCharacters(in: .whitespaces)), parsed > 0 else {
+                return RippleL10n.string("Target share ratio must be a number greater than 0.")
+            }
+        }
+        if downloadLimitEnabled {
+            guard let parsed = Int(downloadLimitKbpsText.trimmingCharacters(in: .whitespaces)), parsed > 0 else {
+                return RippleL10n.string("Download limit must be an integer greater than 0 (KB/s).")
+            }
+        }
+        if uploadLimitEnabled {
+            guard let parsed = Int(uploadLimitKbpsText.trimmingCharacters(in: .whitespaces)), parsed > 0 else {
+                return RippleL10n.string("Upload limit must be an integer greater than 0 (KB/s).")
+            }
+        }
+        if draft.useFixedListenPort && !(1...65535).contains(draft.listenPort) {
+            return RippleL10n.string("Listen port must be between 1 and 65535.")
+        }
+        let proxy = draft.proxyURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !proxy.isEmpty {
+            guard let url = URL(string: proxy),
+                  let scheme = url.scheme?.lowercased(),
+                  (scheme == "socks5" || scheme == "socks5h"),
+                  url.host != nil,
+                  url.port != nil else {
+                return RippleL10n.string("Proxy must be a valid socks5:// or socks5h://host:port URL.")
+            }
+        }
+        let blocklist = draft.blocklistURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !blocklist.isEmpty {
+            guard let url = URL(string: blocklist),
+                  let scheme = url.scheme?.lowercased(),
+                  (scheme == "http" || scheme == "https"),
+                  url.host != nil else {
+                return RippleL10n.string("Blocklist URL must be a valid http:// or https:// URL.")
+            }
+        }
+        for tracker in draft.parsedDefaultTrackers() {
+            guard let url = URL(string: tracker), url.scheme != nil, url.host != nil else {
+                return RippleL10n.format("Invalid default tracker URL: %@", tracker)
+            }
+        }
+        return nil
+    }
+
+    private var hasChanges: Bool {
+        draft != store.settings
+    }
+
+    private var needsRestart: Bool {
+        hasChanges && draft.requiresEngineRestart(comparedTo: store.settings)
+    }
+
+    private var footerStatusText: String {
+        if store.isRestartingEngine {
+            return RippleL10n.string("Restarting BitTorrent engine…")
+        }
+        if !hasChanges {
+            return RippleL10n.string("All settings are up to date")
+        }
+        if needsRestart {
+            return RippleL10n.string("Includes network/port/engine changes — saving will restart the engine")
+        }
+        return RippleL10n.string("Includes live changes (rate limits / ratio / defaults)")
+    }
+
+    private func syncDraftFromStore() {
+        draft = store.settings
+        syncLocalInputFields(from: store.settings)
+    }
+
+    private func syncLocalInputFields(from source: RippleSettings) {
+        if let ratio = source.seedRatioLimit, ratio > 0 {
+            ratioLimitEnabled = true
+            ratioLimitText = String(format: "%.2f", ratio)
+        } else {
+            ratioLimitEnabled = false
+        }
+
+        if let down = source.globalDownloadLimitKbps, down > 0 {
+            downloadLimitEnabled = true
+            downloadLimitKbpsText = "\(down)"
+        } else {
+            downloadLimitEnabled = false
+        }
+
+        if let up = source.globalUploadLimitKbps, up > 0 {
+            uploadLimitEnabled = true
+            uploadLimitKbpsText = "\(up)"
+        } else {
+            uploadLimitEnabled = false
+        }
+    }
+
+    private func syncRatioToDraft(enabled: Bool, text: String) {
+        saveErrorMessage = nil
+        guard enabled else {
+            draft.seedRatioLimit = nil
+            return
+        }
+        if let parsed = Double(text.trimmingCharacters(in: .whitespaces)), parsed > 0 {
+            draft.seedRatioLimit = parsed
+        }
+    }
+
+    private func syncDownloadLimitToDraft(enabled: Bool, text: String) {
+        saveErrorMessage = nil
+        guard enabled else {
+            draft.globalDownloadLimitKbps = nil
+            return
+        }
+        if let parsed = Int(text.trimmingCharacters(in: .whitespaces)), parsed > 0 {
+            draft.globalDownloadLimitKbps = parsed
+        }
+    }
+
+    private func syncUploadLimitToDraft(enabled: Bool, text: String) {
+        saveErrorMessage = nil
+        guard enabled else {
+            draft.globalUploadLimitKbps = nil
+            return
+        }
+        if let parsed = Int(text.trimmingCharacters(in: .whitespaces)), parsed > 0 {
+            draft.globalUploadLimitKbps = parsed
+        }
+    }
+
+    private func chooseDownloadDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        if panel.runModal() == .OK, let url = panel.url {
+            draft.downloadDirectoryPath = url.path
+        }
+    }
+
+    private func applyDraft() {
+        guard validationError == nil else { return }
+        statusFeedback = nil
+        saveErrorMessage = nil
+
+        let toApply = draft
+        Task {
+            let ok = await store.applySettings(toApply)
+            if ok {
+                syncDraftFromStore()
+                statusFeedback = RippleL10n.string("Saved and applied")
+            } else {
+                saveErrorMessage = store.lastErrorMessage ?? RippleL10n.string("Failed to apply settings")
+            }
+        }
+    }
+}
