@@ -538,30 +538,35 @@ impl RippleEngine {
 
         let peers = match handle.live() {
             Some(live) => {
-                let snap = live.per_peer_stats_snapshot(Default::default());
-                let mut list: Vec<PeerInfo> = snap
+                // `PeerStatsFilterState` is not re-exported by librqbit, so deserialize `{"state":"all"}`
+                // directly to include connecting peers without patching the upstream crate.
+                let filter = serde_json::from_str(r#"{"state":"all"}"#).unwrap_or_default();
+                let snap = live.per_peer_stats_snapshot(filter);
+                let list: Vec<PeerInfo> = snap
                     .peers
                     .into_iter()
-                    .map(|(address, peer)| PeerInfo {
-                        address,
-                        client_name: peer.client_name.unwrap_or_else(|| "Unknown".to_owned()),
-                        protocol: match peer.conn_kind {
-                            Some(kind) => map_connection_protocol(&kind.to_string()),
-                            None => ConnectionProtocol::Unknown,
-                        },
-                        state: peer.state.to_owned(),
-                        fetched_bytes: peer.counters.fetched_bytes,
-                        uploaded_bytes: peer.counters.uploaded_bytes,
-                        downloaded_pieces: peer.counters.downloaded_and_checked_pieces,
-                        errors: peer.counters.errors,
+                    .filter(|(_, peer)| peer_state_rank(peer.state).is_some())
+                    .map(|(address, peer)| {
+                        let client_name = match peer.state {
+                            "live" => peer.client_name.unwrap_or_else(|| "Unknown".to_owned()),
+                            _ => peer.client_name.unwrap_or_default(),
+                        };
+                        PeerInfo {
+                            address,
+                            client_name,
+                            protocol: match peer.conn_kind {
+                                Some(kind) => map_connection_protocol(&kind.to_string()),
+                                None => ConnectionProtocol::Unknown,
+                            },
+                            state: peer.state.to_owned(),
+                            fetched_bytes: peer.counters.fetched_bytes,
+                            uploaded_bytes: peer.counters.uploaded_bytes,
+                            downloaded_pieces: peer.counters.downloaded_and_checked_pieces,
+                            errors: peer.counters.errors,
+                        }
                     })
                     .collect();
-                list.sort_by(|a, b| {
-                    b.fetched_bytes
-                        .cmp(&a.fetched_bytes)
-                        .then_with(|| a.address.cmp(&b.address))
-                });
-                list
+                filter_and_sort_peers(list)
             }
             None => Vec::new(),
         };
@@ -610,6 +615,12 @@ impl RippleEngine {
         let live_utp_peers = live_stats
             .map(|l| l.snapshot.peer_stats.live_utp)
             .unwrap_or(0);
+        let connecting_peers = live_stats
+            .map(|l| l.snapshot.peer_stats.connecting)
+            .unwrap_or(0);
+        let queued_peers = live_stats
+            .map(|l| l.snapshot.peer_stats.queued)
+            .unwrap_or(0);
 
         Some(TorrentDetail {
             summary,
@@ -622,6 +633,8 @@ impl RippleEngine {
             seen_peers,
             live_tcp_peers,
             live_utp_peers,
+            connecting_peers,
+            queued_peers,
         })
     }
 }
@@ -908,6 +921,32 @@ fn to_nonzero_u32(limit_bps: Option<u64>) -> Option<NonZeroU32> {
     })
 }
 
+fn peer_state_rank(state: &str) -> Option<u8> {
+    match state {
+        "live" => Some(0),
+        "connecting" => Some(1),
+        _ => None,
+    }
+}
+
+fn filter_and_sort_peers(mut peers: Vec<PeerInfo>) -> Vec<PeerInfo> {
+    peers.retain(|p| peer_state_rank(&p.state).is_some());
+    peers.sort_by(|a, b| {
+        let rank_a = peer_state_rank(&a.state).unwrap_or(u8::MAX);
+        let rank_b = peer_state_rank(&b.state).unwrap_or(u8::MAX);
+        rank_a.cmp(&rank_b).then_with(|| {
+            if rank_a == 0 {
+                b.fetched_bytes
+                    .cmp(&a.fetched_bytes)
+                    .then_with(|| a.address.cmp(&b.address))
+            } else {
+                a.address.cmp(&b.address)
+            }
+        })
+    });
+    peers
+}
+
 fn map_api_error(err: librqbit::ApiError) -> EngineError {
     let text = format!("{err:#}");
     if text.contains("not found") {
@@ -1069,5 +1108,46 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn filters_and_sorts_live_and_connecting_peers() {
+        let make_peer = |address: &str, state: &str, fetched_bytes: u64| PeerInfo {
+            address: address.to_owned(),
+            client_name: String::new(),
+            protocol: ConnectionProtocol::Unknown,
+            state: state.to_owned(),
+            fetched_bytes,
+            uploaded_bytes: 0,
+            downloaded_pieces: 0,
+            errors: 0,
+        };
+
+        let input = vec![
+            make_peer("10.0.0.9:6881", "dead", 9999),
+            make_peer("10.0.0.8:6881", "not needed", 8888),
+            make_peer("10.0.0.5:6881", "queued", 0),
+            make_peer("10.0.0.3:6881", "queued", 0),
+            make_peer("10.0.0.7:6881", "connecting", 0),
+            make_peer("10.0.0.6:6881", "connecting", 0),
+            make_peer("10.0.0.2:6881", "live", 100),
+            make_peer("10.0.0.1:6881", "live", 500),
+        ];
+
+        let result = filter_and_sort_peers(input);
+        let summary: Vec<(&str, &str)> = result
+            .iter()
+            .map(|p| (p.address.as_str(), p.state.as_str()))
+            .collect();
+
+        assert_eq!(
+            summary,
+            vec![
+                ("10.0.0.1:6881", "live"),
+                ("10.0.0.2:6881", "live"),
+                ("10.0.0.6:6881", "connecting"),
+                ("10.0.0.7:6881", "connecting"),
+            ]
+        );
     }
 }

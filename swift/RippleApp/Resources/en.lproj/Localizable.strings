@@ -206,12 +206,15 @@
 
 /* Inspector peers and trackers */
 "Live" = "Live";
+"Seeders" = "Seeders";
+"Connecting" = "Connecting";
+"Queued" = "Queued";
 "Seen" = "Seen";
 "No Active Peers" = "No Active Peers";
 "This task is currently paused." = "This task is currently paused.";
 "Searching for peers via DHT, Trackers, and Local Discovery…" = "Searching for peers via DHT, Trackers, and Local Discovery…";
+"Establishing connection…" = "Establishing connection…";
 "%lld pieces" = "%lld pieces";
-"Err %lld" = "Err %lld";
 "%lld Trackers" = "%lld Trackers";
 "No Embedded Trackers" = "No Embedded Trackers";
 "This task relies on DHT, PEX, and Local Service Discovery for peers." = "This task relies on DHT, PEX, and Local Service Discovery for peers.";

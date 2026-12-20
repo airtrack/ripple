@@ -7,13 +7,16 @@ struct InspectorPeersTab: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                statChip(RippleL10n.string("Live"), value: "\(peerRows.count)")
+            PeerChipFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
+                statChip(RippleL10n.string("Live"), value: "\(detail.summary.connectedPeers)")
+                statChip(RippleL10n.string("Seeders"), value: "\(detail.summary.seeders)")
+                statChip(RippleL10n.string("Connecting"), value: "\(detail.connectingPeers)")
+                statChip(RippleL10n.string("Queued"), value: "\(detail.queuedPeers)")
+                statChip(RippleL10n.string("Seen"), value: "\(detail.seenPeers)")
                 statChip("TCP", value: "\(detail.liveTcpPeers)")
                 statChip("uTP", value: "\(detail.liveUtpPeers)")
-                statChip(RippleL10n.string("Seen"), value: "\(detail.seenPeers)")
-                Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
 
@@ -40,7 +43,17 @@ struct InspectorPeersTab: View {
         }
     }
 
+    @ViewBuilder
     private func peerCard(row: PeerDisplayRow) -> some View {
+        switch row.peer.state {
+        case "connecting":
+            connectingPeerCard(address: row.peer.address)
+        default:
+            livePeerCard(row: row)
+        }
+    }
+
+    private func livePeerCard(row: PeerDisplayRow) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(row.peer.address)
@@ -50,15 +63,12 @@ struct InspectorPeersTab: View {
 
                 Spacer(minLength: 4)
 
-                Text(protocolLabel(row.peer.`protocol`))
-                    .font(.caption2.weight(.medium))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(
-                        protocolColor(row.peer.`protocol`).opacity(0.15),
-                        in: Capsule()
-                    )
-                    .foregroundStyle(protocolColor(row.peer.`protocol`))
+                stateBadge(RippleL10n.string("Live"), color: .green)
+
+                stateBadge(
+                    protocolLabel(row.peer.`protocol`),
+                    color: protocolColor(row.peer.`protocol`)
+                )
             }
 
             HStack(spacing: 6) {
@@ -95,19 +105,47 @@ struct InspectorPeersTab: View {
                 .foregroundStyle(row.uploadRateBps > 0 ? .green : .secondary)
                 .lineLimit(1)
 
-                Spacer(minLength: 4)
-
-                if row.peer.errors > 0 {
-                    Text(RippleL10n.format("Err %lld", Int64(row.peer.errors)))
-                        .foregroundStyle(.red)
-                        .lineLimit(1)
-                }
+                Spacer(minLength: 0)
             }
             .font(.caption2.monospacedDigit())
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func connectingPeerCard(address: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(address)
+                    .font(.caption.monospaced())
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                Spacer(minLength: 4)
+
+                stateBadge(RippleL10n.string("Connecting"), color: .orange)
+            }
+
+            Text(RippleL10n.string("Establishing connection…"))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.32), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func stateBadge(_ title: String, color: Color) -> some View {
+        Text(title)
+            .font(.caption2.weight(.medium))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(color.opacity(0.15), in: Capsule())
+            .foregroundStyle(color)
     }
 
     private func statChip(_ title: String, value: String) -> some View {
@@ -120,7 +158,7 @@ struct InspectorPeersTab: View {
         }
         .font(.caption2)
         .lineLimit(1)
-        .minimumScaleFactor(0.8)
+        .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
         .background(.quaternary.opacity(0.6), in: Capsule())
@@ -141,6 +179,62 @@ struct InspectorPeersTab: View {
         case .utp: return .purple
         case .socks: return .orange
         case .unknown: return .secondary
+        }
+    }
+}
+
+private struct PeerChipFlowLayout: Layout {
+    var horizontalSpacing: CGFloat = 6
+    var verticalSpacing: CGFloat = 6
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var usedWidth: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > maxWidth {
+                usedWidth = max(usedWidth, x - horizontalSpacing)
+                x = 0
+                y += rowHeight + verticalSpacing
+                rowHeight = 0
+            }
+            x += size.width + horizontalSpacing
+            rowHeight = max(rowHeight, size.height)
+        }
+        if x > 0 {
+            usedWidth = max(usedWidth, x - horizontalSpacing)
+        }
+        return CGSize(width: min(usedWidth, maxWidth), height: y + rowHeight)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.maxX {
+                x = bounds.minX
+                y += rowHeight + verticalSpacing
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + horizontalSpacing
+            rowHeight = max(rowHeight, size.height)
         }
     }
 }

@@ -169,6 +169,8 @@ pub struct TorrentDetail {
     pub seen_peers: u32,
     pub live_tcp_peers: u32,
     pub live_utp_peers: u32,
+    pub connecting_peers: u32,
+    pub queued_peers: u32,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

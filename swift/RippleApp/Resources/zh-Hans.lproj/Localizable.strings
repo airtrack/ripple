@@ -206,12 +206,15 @@
 
 /* Peers 与 Trackers */
 "Live" = "在线";
+"Seeders" = "做种";
+"Connecting" = "连接中";
+"Queued" = "排队中";
 "Seen" = "已发现";
 "No Active Peers" = "暂无活跃 Peers";
 "This task is currently paused." = "任务处于暂停状态。";
 "Searching for peers via DHT, Trackers, and Local Discovery…" = "正在通过 DHT、Trackers 与本地发现寻找节点…";
+"Establishing connection…" = "正在建立连接…";
 "%lld pieces" = "%lld 块";
-"Err %lld" = "错误 %lld";
 "%lld Trackers" = "共 %lld 个 Trackers";
 "No Embedded Trackers" = "无内置 Tracker";
 "This task relies on DHT, PEX, and Local Service Discovery for peers." = "此任务目前依赖 DHT、PEX 与本地网络发现获取节点。";
