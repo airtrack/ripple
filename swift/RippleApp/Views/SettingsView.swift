@@ -73,8 +73,14 @@ struct SettingsView: View {
         Form {
             Section("Download Directory") {
                 HStack(spacing: 8) {
-                    TextField("Default save folder", text: $draft.downloadDirectoryPath)
-                        .textFieldStyle(.roundedBorder)
+                    TextField(
+                        "Default save folder",
+                        text: $draft.downloadDirectoryPath,
+                        prompt: Text("Default save folder")
+                    )
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.leading)
 
                     Button("Change…") {
                         chooseDownloadDirectory()
@@ -111,10 +117,11 @@ struct SettingsView: View {
                     HStack {
                         Text("Target Share Ratio")
                         Spacer()
-                        TextField("e.g. 2.0", text: $ratioLimitText)
+                        TextField("e.g. 2.0", text: $ratioLimitText, prompt: Text("e.g. 2.0"))
+                            .labelsHidden()
                             .textFieldStyle(.roundedBorder)
+                            .multilineTextAlignment(.leading)
                             .frame(width: 90)
-                            .multilineTextAlignment(.trailing)
                             .onChange(of: ratioLimitText) { _, newValue in
                                 syncRatioToDraft(enabled: ratioLimitEnabled, text: newValue)
                             }
@@ -137,10 +144,11 @@ struct SettingsView: View {
                     HStack {
                         Text("Max Download Speed (KB/s)")
                         Spacer()
-                        TextField("KB/s", text: $downloadLimitKbpsText)
+                        TextField("KB/s", text: $downloadLimitKbpsText, prompt: Text("KB/s"))
+                            .labelsHidden()
                             .textFieldStyle(.roundedBorder)
+                            .multilineTextAlignment(.leading)
                             .frame(width: 110)
-                            .multilineTextAlignment(.trailing)
                             .onChange(of: downloadLimitKbpsText) { _, text in
                                 syncDownloadLimitToDraft(enabled: downloadLimitEnabled, text: text)
                             }
@@ -156,10 +164,11 @@ struct SettingsView: View {
                     HStack {
                         Text("Max Upload Speed (KB/s)")
                         Spacer()
-                        TextField("KB/s", text: $uploadLimitKbpsText)
+                        TextField("KB/s", text: $uploadLimitKbpsText, prompt: Text("KB/s"))
+                            .labelsHidden()
                             .textFieldStyle(.roundedBorder)
+                            .multilineTextAlignment(.leading)
                             .frame(width: 110)
-                            .multilineTextAlignment(.trailing)
                             .onChange(of: uploadLimitKbpsText) { _, text in
                                 syncUploadLimitToDraft(enabled: uploadLimitEnabled, text: text)
                             }
@@ -207,10 +216,16 @@ struct SettingsView: View {
                     HStack {
                         Text("Listen Port (TCP / uTP)")
                         Spacer()
-                        TextField("6881", value: $draft.listenPort, format: .number.grouping(.never))
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 90)
-                            .multilineTextAlignment(.trailing)
+                        TextField(
+                            "6881",
+                            value: $draft.listenPort,
+                            format: .number.grouping(.never),
+                            prompt: Text("6881")
+                        )
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.leading)
+                        .frame(width: 90)
                     }
                 }
 
@@ -222,9 +237,12 @@ struct SettingsView: View {
             Section("SOCKS5 Outbound Proxy (Requires Engine Restart)") {
                 TextField(
                     "e.g. socks5://127.0.0.1:1080 or socks5h://user:pass@host:port",
-                    text: $draft.proxyURL
+                    text: $draft.proxyURL,
+                    prompt: Text("e.g. socks5://127.0.0.1:1080 or socks5h://user:pass@host:port")
                 )
+                .labelsHidden()
                 .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.leading)
 
                 Text("Leave empty for direct connection; supports socks5:// (local DNS) and socks5h:// (proxy DNS).")
                     .font(.caption)
@@ -252,8 +270,14 @@ struct SettingsView: View {
 
             Section("Tracker List URL (Optional)") {
                 HStack(spacing: 8) {
-                    TextField("https://... tracker list URL", text: $draft.trackerListURL)
-                        .textFieldStyle(.roundedBorder)
+                    TextField(
+                        "https://... tracker list URL",
+                        text: $draft.trackerListURL,
+                        prompt: Text("https://... tracker list URL")
+                    )
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.leading)
                         .onChange(of: draft.trackerListURL) { _, _ in
                             trackerListTestFeedback = nil
                         }
@@ -287,8 +311,14 @@ struct SettingsView: View {
             }
 
             Section("IP Blocklist URL (Optional)") {
-                TextField("https://... blocklist URL", text: $draft.blocklistURL)
-                    .textFieldStyle(.roundedBorder)
+                TextField(
+                    "https://... blocklist URL",
+                    text: $draft.blocklistURL,
+                    prompt: Text("https://... blocklist URL")
+                )
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.leading)
 
                 Text("Note: the engine fetches this blocklist at startup; make sure the URL is reachable.")
                     .font(.caption)
