@@ -24,6 +24,18 @@ public extension TorrentSummary {
         return "magnet:?xt=urn:btih:\(infoHash)&dn=\(encodedName)"
     }
 
+    var suggestedTorrentFilename: String {
+        let sanitized = name
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+        let base = sanitized.isEmpty ? infoHash : sanitized
+        if base.lowercased().hasSuffix(".torrent") {
+            return base
+        }
+        return "\(base).torrent"
+    }
+
     var contentSymbolName: String {
         let lower = name.lowercased()
         let videoExts = [".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v"]

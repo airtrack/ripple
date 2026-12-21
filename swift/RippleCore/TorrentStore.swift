@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import UniformTypeIdentifiers
 
 public struct DockTransferStatus: Equatable, Sendable {
     public let downloadSpeedBps: UInt64
@@ -773,6 +774,44 @@ public final class TorrentStore {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(torrent.infoHash, forType: .string)
+    }
+
+    public func exportTorrentData(for torrentID: UInt32) async throws -> Data {
+        let engine = self.engine
+        return try await Task.detached(priority: .userInitiated) {
+            try engine.exportTorrentBytes(torrentId: torrentID)
+        }.value
+    }
+
+    @discardableResult
+    public func exportTorrentFile(_ torrent: TorrentSummary, to destinationURL: URL) async -> Bool {
+        do {
+            let data = try await exportTorrentData(for: torrent.id)
+            try await Task.detached(priority: .userInitiated) {
+                try data.write(to: destinationURL, options: .atomic)
+            }.value
+            return true
+        } catch {
+            lastErrorMessage = RippleL10n.format(
+                "Failed to export .torrent file: %@",
+                error.localizedDescription
+            )
+            return false
+        }
+    }
+
+    public func presentExportTorrentPanel(for torrent: TorrentSummary) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "torrent")].compactMap { $0 }
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        panel.nameFieldStringValue = torrent.suggestedTorrentFilename
+        guard panel.runModal() == .OK, let destinationURL = panel.url else {
+            return
+        }
+        Task { [weak self] in
+            _ = await self?.exportTorrentFile(torrent, to: destinationURL)
+        }
     }
 
     public func dismissError() {

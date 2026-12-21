@@ -377,6 +377,26 @@ impl RippleEngine {
         Ok(())
     }
 
+    pub fn export_torrent_bytes(&self, torrent_id: u32) -> Result<Vec<u8>, EngineError> {
+        let idx = TorrentIdOrHash::Id(torrent_id as usize);
+        let handle = self
+            .session
+            .get(idx)
+            .ok_or_else(|| EngineError::NotFound(format!("torrent id {torrent_id} not found")))?;
+
+        let bytes = handle
+            .with_metadata(|meta| meta.torrent_bytes.to_vec())
+            .map_err(|err| EngineError::OperationFailed(format!("{err:#}")))?;
+
+        if bytes.is_empty() {
+            return Err(EngineError::OperationFailed(
+                "torrent metadata bytes are not available".to_owned(),
+            ));
+        }
+
+        Ok(bytes)
+    }
+
     pub fn set_rate_limits(
         &self,
         download_limit_bps: Option<u64>,
@@ -1149,5 +1169,85 @@ mod tests {
                 ("10.0.0.7:6881", "connecting"),
             ]
         );
+    }
+
+    #[test]
+    fn exports_original_torrent_bytes_and_handles_missing_id() {
+        let base = std::env::temp_dir().join(format!("ripple-export-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let download_dir = base.join("downloads");
+        let state_dir = base.join("state");
+        std::fs::create_dir_all(&download_dir).unwrap();
+        std::fs::create_dir_all(&state_dir).unwrap();
+
+        let torrent_bytes = build_minimal_test_torrent(b"sample.bin", b"hello ripple");
+        let torrent_path = base.join("sample.torrent");
+        std::fs::write(&torrent_path, &torrent_bytes).unwrap();
+
+        let engine = RippleEngine::new(EngineConfig {
+            download_dir: download_dir.to_string_lossy().into_owned(),
+            state_dir: state_dir.to_string_lossy().into_owned(),
+            enable_dht: false,
+            enable_utp: false,
+            enable_upnp: false,
+            listen_port: None,
+            enable_lsd: false,
+            enable_trackers: false,
+            ipv4_only: true,
+            proxy_url: None,
+            peer_limit: None,
+            concurrent_init_limit: None,
+            connect_timeout_secs: None,
+            max_request_window: None,
+            download_limit_bps: None,
+            upload_limit_bps: None,
+            default_trackers: Vec::new(),
+            blocklist_url: None,
+            enable_fastresume: false,
+        })
+        .unwrap();
+
+        assert!(matches!(
+            engine.export_torrent_bytes(999),
+            Err(EngineError::NotFound(_))
+        ));
+
+        let id = engine
+            .add_torrent_file(
+                torrent_path.to_string_lossy().into_owned(),
+                AddTaskOptions {
+                    start_paused: true,
+                    overwrite: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        let exported = engine.export_torrent_bytes(id).unwrap();
+        assert_eq!(exported, torrent_bytes);
+
+        engine.shutdown();
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    fn build_minimal_test_torrent(name: &[u8], payload: &[u8]) -> Vec<u8> {
+        // 20-byte placeholder SHA-1 piece hash is sufficient for paused metadata ingestion.
+        let announce = b"http://tracker.example.org:8080/announce";
+        let piece_hash = [0xABu8; 20];
+        let mut out = Vec::new();
+        out.extend_from_slice(b"d8:announce");
+        out.extend_from_slice(announce.len().to_string().as_bytes());
+        out.push(b':');
+        out.extend_from_slice(announce);
+        out.extend_from_slice(b"4:infod6:lengthi");
+        out.extend_from_slice(payload.len().to_string().as_bytes());
+        out.extend_from_slice(b"e4:name");
+        out.extend_from_slice(name.len().to_string().as_bytes());
+        out.push(b':');
+        out.extend_from_slice(name);
+        out.extend_from_slice(b"12:piece lengthi16384e6:pieces20:");
+        out.extend_from_slice(&piece_hash);
+        out.extend_from_slice(b"ee");
+        out
     }
 }

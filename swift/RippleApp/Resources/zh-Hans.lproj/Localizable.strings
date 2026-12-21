@@ -23,6 +23,7 @@
 "Invalid tracker list URL." = "无效的 Tracker 列表 URL。";
 "Server returned HTTP %lld." = "服务器返回了 HTTP %lld。";
 "Tracker list response could not be decoded as text." = "无法将 Tracker 列表响应解析为文本。";
+"Failed to export .torrent file: %@" = "导出 .torrent 文件失败：%@";
 
 /* 应用主壳、菜单与 Dock */
 "Unable to Start Ripple Engine" = "无法启动 Ripple 引擎";
@@ -116,6 +117,7 @@
 "Resume Download" = "继续下载";
 "Pause Download" = "暂停下载";
 "Show in Finder" = "在 Finder 中显示";
+"Export .torrent…" = "导出 .torrent 文件…";
 "Copy Magnet Link" = "复制磁力链接";
 "Copy InfoHash" = "复制 InfoHash";
 "Remove Task…" = "移除任务…";

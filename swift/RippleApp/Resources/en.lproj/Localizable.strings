@@ -23,6 +23,7 @@
 "Invalid tracker list URL." = "Invalid tracker list URL.";
 "Server returned HTTP %lld." = "Server returned HTTP %lld.";
 "Tracker list response could not be decoded as text." = "Tracker list response could not be decoded as text.";
+"Failed to export .torrent file: %@" = "Failed to export .torrent file: %@";
 
 /* App shell, menus, and Dock */
 "Unable to Start Ripple Engine" = "Unable to Start Ripple Engine";
@@ -116,6 +117,7 @@
 "Resume Download" = "Resume Download";
 "Pause Download" = "Pause Download";
 "Show in Finder" = "Show in Finder";
+"Export .torrent…" = "Export .torrent…";
 "Copy Magnet Link" = "Copy Magnet Link";
 "Copy InfoHash" = "Copy InfoHash";
 "Remove Task…" = "Remove Task…";

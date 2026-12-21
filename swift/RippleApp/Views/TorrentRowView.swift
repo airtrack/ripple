@@ -8,6 +8,7 @@ struct TorrentRowView: View {
     let onBatchResume: () -> Void
     let onBatchPause: () -> Void
     let onOpenInFinder: () -> Void
+    let onExportTorrent: () -> Void
     let onCopyMagnet: () -> Void
     let onCopyHash: () -> Void
     let onDelete: () -> Void
@@ -113,6 +114,7 @@ struct TorrentRowView: View {
                     action: onTogglePauseResume
                 )
                 Button("Show in Finder", systemImage: "folder", action: onOpenInFinder)
+                Button("Export .torrent…", systemImage: "square.and.arrow.up", action: onExportTorrent)
                 Divider()
                 Button("Copy Magnet Link", systemImage: "link", action: onCopyMagnet)
                 Button("Copy InfoHash", systemImage: "number", action: onCopyHash)

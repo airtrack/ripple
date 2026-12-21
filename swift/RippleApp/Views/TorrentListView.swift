@@ -132,6 +132,7 @@ struct TorrentListView: View {
                         onBatchResume: { store.resumeTorrents(Set(batchTargets.map(\.id))) },
                         onBatchPause: { store.pauseTorrents(Set(batchTargets.map(\.id))) },
                         onOpenInFinder: { store.openInFinder(torrent) },
+                        onExportTorrent: { store.presentExportTorrentPanel(for: torrent) },
                         onCopyMagnet: { store.copyMagnetLink(torrent) },
                         onCopyHash: { store.copyInfoHash(torrent) },
                         onDelete: { onRequestDelete(batchTargets) }

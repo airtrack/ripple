@@ -34,6 +34,8 @@ private final class MockRippleEngine: RippleEngineProtocol, @unchecked Sendable 
     var addedMagnets: [(String, AddTaskOptions)] = []
     var addedTorrentFiles: [(String, AddTaskOptions)] = []
     var previewedMagnets: [(String, [String])] = []
+    var exportedTorrentIDs: [UInt32] = []
+    var exportedTorrentBytesResult: Result<Data, Error> = .success(Data("d4:infod4:name4:teste".utf8))
     var previewToReturn: TorrentPreview?
     var snapshotCallCount = 0
     var shutdownCount = 0
@@ -86,6 +88,11 @@ private final class MockRippleEngine: RippleEngineProtocol, @unchecked Sendable 
 
     func setIncludedFiles(torrentId: UInt32, fileIndices: [UInt32]) throws {
         updatedFilesCalls.append((torrentId, fileIndices))
+    }
+
+    func exportTorrentBytes(torrentId: UInt32) throws -> Data {
+        exportedTorrentIDs.append(torrentId)
+        return try exportedTorrentBytesResult.get()
     }
 
     func setRateLimits(downloadLimitBps: UInt64?, uploadLimitBps: UInt64?) throws {
@@ -917,5 +924,43 @@ final class RippleCoreTests: XCTestCase {
         try? await Task.sleep(for: .milliseconds(80))
         XCTAssertEqual(fetcher.requestedURLs.count, countBeforeDisabled)
         XCTAssertEqual(engine.addedTorrentFiles.last?.1.customTrackers, [])
+    }
+
+    @MainActor
+    func testExportTorrentFileWritesBytesSanitizesFilenameAndReportsErrors() async throws {
+        let normal = makeTorrent(id: 3, name: "Ubuntu/26.04:Desktop", status: .seeding)
+        XCTAssertEqual(normal.suggestedTorrentFilename, "Ubuntu-26.04-Desktop.torrent")
+
+        let alreadySuffixed = makeTorrent(id: 4, name: "Archive.TORRENT", status: .paused)
+        XCTAssertEqual(alreadySuffixed.suggestedTorrentFilename, "Archive.TORRENT")
+
+        let blankName = makeTorrent(id: 5, name: "   ", status: .paused)
+        XCTAssertEqual(blankName.suggestedTorrentFilename, "hash5deadbeef.torrent")
+
+        let payload = Data([0x64, 0x38, 0x3a, 0x61, 0x6e, 0x6e, 0x6f, 0x75, 0x6e, 0x63, 0x65, 0x65])
+        let engine = MockRippleEngine(
+            snapshot: EngineSnapshot(
+                overview: makeOverview(),
+                torrents: [normal],
+                selectedDetail: nil
+            )
+        )
+        engine.exportedTorrentBytesResult = .success(payload)
+        let store = TorrentStore(engine: engine)
+
+        let outURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ripple-export-\(UUID().uuidString).torrent")
+        defer { try? FileManager.default.removeItem(at: outURL) }
+
+        let ok = await store.exportTorrentFile(normal, to: outURL)
+        XCTAssertTrue(ok)
+        XCTAssertEqual(engine.exportedTorrentIDs, [3])
+        XCTAssertNil(store.lastErrorMessage)
+        XCTAssertEqual(try Data(contentsOf: outURL), payload)
+
+        engine.exportedTorrentBytesResult = .failure(EngineError.NotFound("torrent id 3 not found"))
+        let failed = await store.exportTorrentFile(normal, to: outURL)
+        XCTAssertFalse(failed)
+        XCTAssertNotNil(store.lastErrorMessage)
     }
 }

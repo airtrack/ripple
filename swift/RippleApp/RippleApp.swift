@@ -204,6 +204,13 @@ struct RippleApp: App {
                     }
                     .disabled(store.selectedTorrentIDs.isEmpty)
 
+                    Button("Export .torrent…") {
+                        if let selected = store.selectedSummary {
+                            store.presentExportTorrentPanel(for: selected)
+                        }
+                    }
+                    .disabled(store.selectedTorrentIDs.count != 1)
+
                     Button("Remove Selected…") {
                         let targets = store.selectedSummaries
                         if !targets.isEmpty {

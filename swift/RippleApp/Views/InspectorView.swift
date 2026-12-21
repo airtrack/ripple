@@ -77,6 +77,16 @@ struct InspectorView: View {
             }
 
             Spacer()
+
+            Button {
+                store.presentExportTorrentPanel(for: summary)
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.callout)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(RippleL10n.string("Export .torrent…"))
+            .help("Export .torrent…")
         }
         .frame(minHeight: 38, alignment: .center)
         .padding(.horizontal, 14)
