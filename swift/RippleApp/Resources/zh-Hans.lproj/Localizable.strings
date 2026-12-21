@@ -20,6 +20,9 @@
 "%@ (%@)" = "%@（%@）";
 "At least one file must remain selected for download." = "至少需要保留一个文件用于下载。";
 "Failed to apply settings and restart engine: %@" = "应用配置并重启引擎失败：%@";
+"Invalid tracker list URL." = "无效的 Tracker 列表 URL。";
+"Server returned HTTP %lld." = "服务器返回了 HTTP %lld。";
+"Tracker list response could not be decoded as text." = "无法将 Tracker 列表响应解析为文本。";
 
 /* 应用主壳、菜单与 Dock */
 "Unable to Start Ripple Engine" = "无法启动 Ripple 引擎";
@@ -255,6 +258,7 @@
 "File Filter Regex (optional, e.g. \\.mkv$|\\.mp4$)" = "文件过滤正则（可选，如 \\.mkv$|\\.mp4$）";
 "Leave empty to download all files" = "留空下载全部文件";
 "Additional Trackers (one URL per line)" = "额外追加 Trackers（每行一个 URL）";
+"Trackers from %@ will also be fetched and appended automatically." = "同时会自动从 %@ 拉取并追加 Tracker 列表。";
 "Allow overwriting / reusing existing files (for resume or seeding)" = "允许覆盖/复用已有文件（用于断点续传或做种）";
 "Start Download" = "开始下载";
 "Selected %lld/%lld files · %@ / %@" = "已选 %lld/%lld 个文件 · %@ / %@";
@@ -311,6 +315,14 @@
 "Enable LSD (Local Service Discovery)" = "启用局域网 LSD 本地发现";
 "Enable Tracker announcements" = "启用 Tracker 汇报";
 "Global Default Trackers (one URL per line)" = "全局默认追加 Trackers（每行一个 URL）";
+"Tracker List URL (Optional)" = "Tracker 列表订阅 URL（可选）";
+"https://... tracker list URL" = "https://... Tracker 列表 URL";
+"Test" = "测试";
+"Fetched automatically when adding new tasks; valid tracker URLs are appended to each new task (no engine restart required)." = "添加新任务时会自动从此 URL 拉取，并将其中有效的 Tracker 追加到新任务（无需重启引擎）。";
+"Tracker list URL must be a valid http:// or https:// URL." = "Tracker 列表地址需为有效的 http:// 或 https:// URL";
+"Fetched %lld valid trackers" = "成功获取 %lld 个有效 Tracker";
+"No valid tracker URLs found in response." = "返回内容中未找到有效的 Tracker URL。";
+"Failed to fetch tracker list: %@" = "获取 Tracker 列表失败：%@";
 "IP Blocklist URL (Optional)" = "IP 黑名单列表（可选）";
 "https://... blocklist URL" = "https://... 或本地允许拉取的 Blocklist URL";
 "Note: the engine fetches this blocklist at startup; make sure the URL is reachable." = "提示：引擎启动时会从该 URL 拉取名单，请确保地址可访问。";

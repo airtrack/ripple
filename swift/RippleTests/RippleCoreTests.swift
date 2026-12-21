@@ -15,6 +15,16 @@ private final class MockNotifier: DownloadNotifier, @unchecked Sendable {
     }
 }
 
+private final class MockTrackerListFetcher: TrackerListFetching, @unchecked Sendable {
+    var requestedURLs: [URL] = []
+    var result: Result<[String], Error> = .success([])
+
+    func fetchTrackers(from url: URL) async throws -> [String] {
+        requestedURLs.append(url)
+        return try result.get()
+    }
+}
+
 private final class MockRippleEngine: RippleEngineProtocol, @unchecked Sendable {
     var pausedIDs: [UInt32] = []
     var resumedIDs: [UInt32] = []
@@ -22,6 +32,8 @@ private final class MockRippleEngine: RippleEngineProtocol, @unchecked Sendable 
     var updatedFilesCalls: [(UInt32, [UInt32])] = []
     var rateLimitCalls: [(UInt64?, UInt64?)] = []
     var addedMagnets: [(String, AddTaskOptions)] = []
+    var addedTorrentFiles: [(String, AddTaskOptions)] = []
+    var previewedMagnets: [(String, [String])] = []
     var previewToReturn: TorrentPreview?
     var snapshotCallCount = 0
     var shutdownCount = 0
@@ -41,10 +53,12 @@ private final class MockRippleEngine: RippleEngineProtocol, @unchecked Sendable 
     }
 
     func addTorrentFile(filePath: String, options: AddTaskOptions) throws -> UInt32 {
+        addedTorrentFiles.append((filePath, options))
         return 100
     }
 
     func previewMagnet(magnetOrUrl: String, customTrackers: [String]) throws -> TorrentPreview {
+        previewedMagnets.append((magnetOrUrl, customTrackers))
         if let previewToReturn {
             return previewToReturn
         }
@@ -406,7 +420,13 @@ final class RippleCoreTests: XCTestCase {
         hotChange.preventSleepWhileActive = false
         hotChange.notifyOnDownloadComplete = false
         hotChange.showDockSpeedBadges = false
+        hotChange.trackerListURL = "https://cf.trackerslist.com/best.txt"
         XCTAssertFalse(hotChange.requiresEngineRestart(comparedTo: base))
+        XCTAssertEqual(hotChange.effectiveTrackerListURL?.absoluteString, "https://cf.trackerslist.com/best.txt")
+
+        var invalidTrackerURL = base
+        invalidTrackerURL.trackerListURL = "udp://tracker.example.org:1337/announce"
+        XCTAssertNil(invalidTrackerURL.effectiveTrackerListURL)
 
         var portChange = base
         portChange.useFixedListenPort = true
@@ -742,5 +762,160 @@ final class RippleCoreTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(disk.usedFraction, 0)
             XCTAssertLessThanOrEqual(disk.usedFraction, 1)
         }
+    }
+
+    func testTrackerListParserHandlesNewlinesCommentsAria2CommaFormatAndDedup() {
+        let raw = """
+        \u{FEFF}# Public trackers
+        // Comment line
+        udp://tracker.opentrackr.org:1337/announce\r
+
+        https://tracker.example.org/announce
+        udp://tracker.opentrackr.org:1337/announce
+        wss://tracker.webtorrent.dev
+        ftp://invalid.example.org/announce
+        <html>Not a tracker</html>
+        http://tracker.bad url/announce
+        udp://[2001:db8::1]:6969/announce
+        http://a.example.com:80/announce,udp://b.example.com:1337/announce,https://tracker.example.org/announce
+        """
+
+        let parsed = TrackerListParser.parse(raw)
+        XCTAssertEqual(
+            parsed,
+            [
+                "udp://tracker.opentrackr.org:1337/announce",
+                "https://tracker.example.org/announce",
+                "udp://[2001:db8::1]:6969/announce",
+                "http://a.example.com:80/announce",
+                "udp://b.example.com:1337/announce",
+            ]
+        )
+
+        let merged = TrackerListParser.merge(
+            primary: ["https://custom.example.org/announce", "udp://tracker.opentrackr.org:1337/announce"],
+            additional: parsed
+        )
+        XCTAssertEqual(
+            merged,
+            [
+                "https://custom.example.org/announce",
+                "udp://tracker.opentrackr.org:1337/announce",
+                "https://tracker.example.org/announce",
+                "udp://[2001:db8::1]:6969/announce",
+                "http://a.example.com:80/announce",
+                "udp://b.example.com:1337/announce",
+            ]
+        )
+    }
+
+    func testLegacySettingsDecodeDefaultsTrackerListURLToEmpty() throws {
+        let legacyJSON = #"{"downloadDirectoryPath":"/tmp/Ripple"}"#.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(RippleSettings.self, from: legacyJSON)
+        XCTAssertEqual(decoded.trackerListURL, "")
+        XCTAssertNil(decoded.effectiveTrackerListURL)
+    }
+
+    @MainActor
+    func testTorrentStoreFetchesRemoteTrackerListForNewTasksAndFallsBackOnError() async throws {
+        let engine = MockRippleEngine(
+            snapshot: EngineSnapshot(
+                overview: makeOverview(),
+                torrents: [],
+                selectedDetail: nil
+            )
+        )
+        let fetcher = MockTrackerListFetcher()
+        fetcher.result = .success([
+            "udp://remote-1.example.org:1337/announce",
+            "https://shared.example.org/announce",
+            "https://remote-2.example.org/announce",
+        ])
+
+        var settings = RippleSettings()
+        settings.trackerListURL = "https://trackers.example.org/best.txt"
+        let store = TorrentStore(
+            engine: engine,
+            settings: settings,
+            trackerListFetcher: fetcher
+        )
+
+        // 1. previewMagnet merges remote trackers with explicit customTrackers.
+        _ = try await store.previewMagnet(
+            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+            customTrackers: ["https://shared.example.org/announce"]
+        )
+        XCTAssertEqual(
+            engine.previewedMagnets.last?.1,
+            [
+                "https://shared.example.org/announce",
+                "udp://remote-1.example.org:1337/announce",
+                "https://remote-2.example.org/announce",
+            ]
+        )
+
+        // 2. addMagnet fetches fresh trackers and merges them into options.customTrackers.
+        let magnetOpts = AddTaskOptions(
+            outputFolder: nil,
+            startPaused: false,
+            overwrite: true,
+            downloadLimitBps: nil,
+            uploadLimitBps: nil,
+            peerLimit: nil,
+            onlyFiles: nil,
+            onlyFilesRegex: nil,
+            customTrackers: ["https://manual.example.org/announce"]
+        )
+        store.addMagnet("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567", options: magnetOpts)
+        try? await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(
+            engine.addedMagnets.last?.1.customTrackers,
+            [
+                "https://manual.example.org/announce",
+                "udp://remote-1.example.org:1337/announce",
+                "https://shared.example.org/announce",
+                "https://remote-2.example.org/announce",
+            ]
+        )
+
+        // 3. addTorrentFile also fetches and appends remote trackers.
+        store.addTorrentFile(URL(fileURLWithPath: "/tmp/sample.torrent"))
+        try? await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(
+            engine.addedTorrentFiles.last?.1.customTrackers,
+            [
+                "udp://remote-1.example.org:1337/announce",
+                "https://shared.example.org/announce",
+                "https://remote-2.example.org/announce",
+            ]
+        )
+        XCTAssertEqual(fetcher.requestedURLs.count, 3)
+
+        // 4. testTrackerListURL exposes fetched trackers and rejects invalid URLs.
+        let tested = try await store.testTrackerListURL("https://trackers.example.org/best.txt")
+        XCTAssertEqual(tested.count, 3)
+        do {
+            _ = try await store.testTrackerListURL("udp://not-http.example.org:1337")
+            XCTFail("Expected invalidURL error")
+        } catch let err as TrackerListFetchError {
+            XCTAssertEqual(err, .invalidURL)
+        }
+
+        // 5. Fetch failure must not block adding a new task; falls back to explicit trackers.
+        fetcher.result = .failure(TrackerListFetchError.invalidStatusCode(503))
+        store.addTorrentFile(URL(fileURLWithPath: "/tmp/fallback.torrent"), options: magnetOpts)
+        try? await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(engine.addedTorrentFiles.last?.0, "/tmp/fallback.torrent")
+        XCTAssertEqual(engine.addedTorrentFiles.last?.1.customTrackers, ["https://manual.example.org/announce"])
+
+        // 6. When trackers are globally disabled, skip fetching remote list altogether.
+        let countBeforeDisabled = fetcher.requestedURLs.count
+        var disabledSettings = store.settings
+        disabledSettings.enableTrackers = false
+        _ = await store.applySettings(disabledSettings)
+        store.addTorrentFile(URL(fileURLWithPath: "/tmp/no-trackers.torrent"))
+        try? await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(fetcher.requestedURLs.count, countBeforeDisabled)
+        XCTAssertEqual(engine.addedTorrentFiles.last?.1.customTrackers, [])
     }
 }

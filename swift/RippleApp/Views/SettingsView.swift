@@ -13,8 +13,15 @@ struct SettingsView: View {
     @State private var downloadLimitKbpsText = "10240"
     @State private var uploadLimitEnabled = false
     @State private var uploadLimitKbpsText = "2048"
+    private struct TrackerListTestFeedback: Equatable {
+        let message: String
+        let isError: Bool
+    }
+
     @State private var statusFeedback: String?
     @State private var saveErrorMessage: String?
+    @State private var isTestingTrackerList = false
+    @State private var trackerListTestFeedback: TrackerListTestFeedback?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -243,6 +250,42 @@ struct SettingsView: View {
                 )
             }
 
+            Section("Tracker List URL (Optional)") {
+                HStack(spacing: 8) {
+                    TextField("https://... tracker list URL", text: $draft.trackerListURL)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: draft.trackerListURL) { _, _ in
+                            trackerListTestFeedback = nil
+                        }
+
+                    Button {
+                        testTrackerListURL()
+                    } label: {
+                        if isTestingTrackerList {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Text("Test")
+                        }
+                    }
+                    .disabled(
+                        draft.trackerListURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || isTestingTrackerList
+                            || trackerListURLValidationError != nil
+                    )
+                }
+
+                Text("Fetched automatically when adding new tasks; valid tracker URLs are appended to each new task (no engine restart required).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if let trackerListTestFeedback {
+                    Text(trackerListTestFeedback.message)
+                        .font(.caption)
+                        .foregroundStyle(trackerListTestFeedback.isError ? .red : .green)
+                }
+            }
+
             Section("IP Blocklist URL (Optional)") {
                 TextField("https://... blocklist URL", text: $draft.blocklistURL)
                     .textFieldStyle(.roundedBorder)
@@ -283,6 +326,7 @@ struct SettingsView: View {
                 syncLocalInputFields(from: draft)
                 statusFeedback = nil
                 saveErrorMessage = nil
+                trackerListTestFeedback = nil
             }
             .disabled(draft == RippleSettings() && validationError == nil)
 
@@ -290,6 +334,7 @@ struct SettingsView: View {
                 syncDraftFromStore()
                 statusFeedback = nil
                 saveErrorMessage = nil
+                trackerListTestFeedback = nil
             }
             .disabled(!hasChanges && validationError == nil)
 
@@ -341,6 +386,9 @@ struct SettingsView: View {
                 return RippleL10n.string("Proxy must be a valid socks5:// or socks5h://host:port URL.")
             }
         }
+        if let trackerListError = trackerListURLValidationError {
+            return trackerListError
+        }
         let blocklist = draft.blocklistURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if !blocklist.isEmpty {
             guard let url = URL(string: blocklist),
@@ -354,6 +402,19 @@ struct SettingsView: View {
             guard let url = URL(string: tracker), url.scheme != nil, url.host != nil else {
                 return RippleL10n.format("Invalid default tracker URL: %@", tracker)
             }
+        }
+        return nil
+    }
+
+    private var trackerListURLValidationError: String? {
+        let trackerList = draft.trackerListURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trackerList.isEmpty else { return nil }
+        guard let url = URL(string: trackerList),
+              let scheme = url.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = url.host,
+              !host.isEmpty else {
+            return RippleL10n.string("Tracker list URL must be a valid http:// or https:// URL.")
         }
         return nil
     }
@@ -447,6 +508,42 @@ struct SettingsView: View {
         panel.canCreateDirectories = true
         if panel.runModal() == .OK, let url = panel.url {
             draft.downloadDirectoryPath = url.path
+        }
+    }
+
+    private func testTrackerListURL() {
+        let targetURL = draft.trackerListURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !targetURL.isEmpty, trackerListURLValidationError == nil else { return }
+        isTestingTrackerList = true
+        trackerListTestFeedback = nil
+
+        Task {
+            defer { isTestingTrackerList = false }
+            do {
+                let trackers = try await store.testTrackerListURL(targetURL)
+                guard draft.trackerListURL.trimmingCharacters(in: .whitespacesAndNewlines) == targetURL else {
+                    return
+                }
+                if trackers.isEmpty {
+                    trackerListTestFeedback = TrackerListTestFeedback(
+                        message: RippleL10n.string("No valid tracker URLs found in response."),
+                        isError: true
+                    )
+                } else {
+                    trackerListTestFeedback = TrackerListTestFeedback(
+                        message: RippleL10n.format("Fetched %lld valid trackers", Int64(trackers.count)),
+                        isError: false
+                    )
+                }
+            } catch {
+                guard draft.trackerListURL.trimmingCharacters(in: .whitespacesAndNewlines) == targetURL else {
+                    return
+                }
+                trackerListTestFeedback = TrackerListTestFeedback(
+                    message: RippleL10n.format("Failed to fetch tracker list: %@", error.localizedDescription),
+                    isError: true
+                )
+            }
         }
     }
 

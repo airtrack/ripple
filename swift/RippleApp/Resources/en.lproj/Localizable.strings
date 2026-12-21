@@ -20,6 +20,9 @@
 "%@ (%@)" = "%@ (%@)";
 "At least one file must remain selected for download." = "At least one file must remain selected for download.";
 "Failed to apply settings and restart engine: %@" = "Failed to apply settings and restart engine: %@";
+"Invalid tracker list URL." = "Invalid tracker list URL.";
+"Server returned HTTP %lld." = "Server returned HTTP %lld.";
+"Tracker list response could not be decoded as text." = "Tracker list response could not be decoded as text.";
 
 /* App shell, menus, and Dock */
 "Unable to Start Ripple Engine" = "Unable to Start Ripple Engine";
@@ -255,6 +258,7 @@
 "File Filter Regex (optional, e.g. \\.mkv$|\\.mp4$)" = "File Filter Regex (optional, e.g. \\.mkv$|\\.mp4$)";
 "Leave empty to download all files" = "Leave empty to download all files";
 "Additional Trackers (one URL per line)" = "Additional Trackers (one URL per line)";
+"Trackers from %@ will also be fetched and appended automatically." = "Trackers from %@ will also be fetched and appended automatically.";
 "Allow overwriting / reusing existing files (for resume or seeding)" = "Allow overwriting / reusing existing files (for resume or seeding)";
 "Start Download" = "Start Download";
 "Selected %lld/%lld files · %@ / %@" = "Selected %lld/%lld files · %@ / %@";
@@ -311,6 +315,14 @@
 "Enable LSD (Local Service Discovery)" = "Enable LSD (Local Service Discovery)";
 "Enable Tracker announcements" = "Enable Tracker announcements";
 "Global Default Trackers (one URL per line)" = "Global Default Trackers (one URL per line)";
+"Tracker List URL (Optional)" = "Tracker List URL (Optional)";
+"https://... tracker list URL" = "https://... tracker list URL";
+"Test" = "Test";
+"Fetched automatically when adding new tasks; valid tracker URLs are appended to each new task (no engine restart required)." = "Fetched automatically when adding new tasks; valid tracker URLs are appended to each new task (no engine restart required).";
+"Tracker list URL must be a valid http:// or https:// URL." = "Tracker list URL must be a valid http:// or https:// URL.";
+"Fetched %lld valid trackers" = "Fetched %lld valid trackers";
+"No valid tracker URLs found in response." = "No valid tracker URLs found in response.";
+"Failed to fetch tracker list: %@" = "Failed to fetch tracker list: %@";
 "IP Blocklist URL (Optional)" = "IP Blocklist URL (Optional)";
 "https://... blocklist URL" = "https://... blocklist URL";
 "Note: the engine fetches this blocklist at startup; make sure the URL is reachable." = "Note: the engine fetches this blocklist at startup; make sure the URL is reachable.";

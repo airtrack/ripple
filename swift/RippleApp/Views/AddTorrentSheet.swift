@@ -261,6 +261,18 @@ struct AddTorrentSheet: View {
                                 height: 64
                             )
                             .onChange(of: customTrackersText) { _, _ in validationMessage = nil }
+
+                            if store.settings.enableTrackers, let remoteURL = store.settings.effectiveTrackerListURL {
+                                Text(
+                                    RippleL10n.format(
+                                        "Trackers from %@ will also be fetched and appended automatically.",
+                                        remoteURL.host ?? remoteURL.absoluteString
+                                    )
+                                )
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                            }
                         }
 
                         Toggle("Allow overwriting / reusing existing files (for resume or seeding)", isOn: $overwriteExisting)

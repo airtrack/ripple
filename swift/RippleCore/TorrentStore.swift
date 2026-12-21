@@ -129,6 +129,7 @@ public final class TorrentStore {
     private let engineFactory: (@Sendable (EngineConfig) throws -> any RippleEngineProtocol)?
     private let defaults: UserDefaults?
     private let notifier: any DownloadNotifier
+    private let trackerListFetcher: any TrackerListFetching
     private let sleepController = SleepPreventionController()
     private var peerRateTracker = PeerRateTracker()
     private var pollingTask: Task<Void, Never>?
@@ -148,12 +149,14 @@ public final class TorrentStore {
         settings: RippleSettings = RippleSettings(),
         defaults: UserDefaults? = nil,
         notifier: any DownloadNotifier = SystemDownloadNotifier(),
+        trackerListFetcher: any TrackerListFetching = URLSessionTrackerListFetcher(),
         engineFactory: (@Sendable (EngineConfig) throws -> any RippleEngineProtocol)? = nil
     ) {
         self.engine = engine
         self.settings = settings
         self.defaults = defaults
         self.notifier = notifier
+        self.trackerListFetcher = trackerListFetcher
         self.engineFactory = engineFactory
     }
 
@@ -369,13 +372,28 @@ public final class TorrentStore {
         )
     }
 
+    public func testTrackerListURL(_ rawURL: String) async throws -> [String] {
+        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host,
+              !host.isEmpty else {
+            throw TrackerListFetchError.invalidURL
+        }
+        let fetcher = self.trackerListFetcher
+        return try await fetcher.fetchTrackers(from: url)
+    }
+
     public func previewMagnet(
         _ magnetOrURL: String,
         customTrackers: [String] = []
     ) async throws -> TorrentPreview {
         let engine = self.engine
+        let remoteTrackers = await fetchRemoteTrackersIfConfigured()
+        let mergedTrackers = TrackerListParser.merge(primary: customTrackers, additional: remoteTrackers)
         return try await Task.detached(priority: .userInitiated) {
-            try engine.previewMagnet(magnetOrUrl: magnetOrURL, customTrackers: customTrackers)
+            try engine.previewMagnet(magnetOrUrl: magnetOrURL, customTrackers: mergedTrackers)
         }.value
     }
 
@@ -389,7 +407,7 @@ public final class TorrentStore {
 
     public func addMagnet(_ magnetOrURL: String, options: AddTaskOptions? = nil) {
         let engine = self.engine
-        let resolvedOptions = options ?? defaultTaskOptions()
+        let baseOptions = options ?? defaultTaskOptions()
         let pending = PendingMagnetTask(label: MagnetLinkHelper.displayLabel(for: magnetOrURL))
         pendingAdditions.append(pending)
         updateSleepAssertion()
@@ -399,6 +417,8 @@ public final class TorrentStore {
                 self?.pendingAdditions.removeAll { $0.id == pending.id }
                 self?.updateSleepAssertion()
             }
+            let remoteTrackers = await self?.fetchRemoteTrackersIfConfigured() ?? []
+            let resolvedOptions = Self.mergingTrackers(remoteTrackers, into: baseOptions)
             do {
                 let id = try await Task.detached(priority: .userInitiated) {
                     try engine.addMagnet(magnetOrUrl: magnetOrURL, options: resolvedOptions)
@@ -414,8 +434,10 @@ public final class TorrentStore {
     public func addTorrentFile(_ fileURL: URL, options: AddTaskOptions? = nil) {
         let engine = self.engine
         let path = fileURL.path
-        let resolvedOptions = options ?? defaultTaskOptions()
+        let baseOptions = options ?? defaultTaskOptions()
         Task { [weak self] in
+            let remoteTrackers = await self?.fetchRemoteTrackersIfConfigured() ?? []
+            let resolvedOptions = Self.mergingTrackers(remoteTrackers, into: baseOptions)
             do {
                 let id = try await Task.detached(priority: .userInitiated) {
                     try engine.addTorrentFile(filePath: path, options: resolvedOptions)
@@ -761,6 +783,41 @@ public final class TorrentStore {
         stopPolling()
         sleepController.end()
         engine.shutdown()
+    }
+
+    private func fetchRemoteTrackersIfConfigured() async -> [String] {
+        guard settings.enableTrackers,
+              let url = settings.effectiveTrackerListURL else {
+            return []
+        }
+        let fetcher = self.trackerListFetcher
+        do {
+            return try await fetcher.fetchTrackers(from: url)
+        } catch {
+            return []
+        }
+    }
+
+    private static func mergingTrackers(
+        _ remoteTrackers: [String],
+        into options: AddTaskOptions
+    ) -> AddTaskOptions {
+        guard !remoteTrackers.isEmpty else { return options }
+        let merged = TrackerListParser.merge(
+            primary: options.customTrackers,
+            additional: remoteTrackers
+        )
+        return AddTaskOptions(
+            outputFolder: options.outputFolder,
+            startPaused: options.startPaused,
+            overwrite: options.overwrite,
+            downloadLimitBps: options.downloadLimitBps,
+            uploadLimitBps: options.uploadLimitBps,
+            peerLimit: options.peerLimit,
+            onlyFiles: options.onlyFiles,
+            onlyFilesRegex: options.onlyFilesRegex,
+            customTrackers: merged
+        )
     }
 
     private func primarySelectedID(from ids: Set<UInt32>) -> UInt32? {

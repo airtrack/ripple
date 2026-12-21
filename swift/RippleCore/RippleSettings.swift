@@ -27,6 +27,7 @@ public struct RippleSettings: Codable, Equatable, Sendable {
     public var enableLsd: Bool
     public var enableTrackers: Bool
     public var defaultTrackersText: String
+    public var trackerListURL: String
     public var blocklistURL: String
 
     private static let storageKey = "com.ripple.settings.v1"
@@ -55,6 +56,7 @@ public struct RippleSettings: Codable, Equatable, Sendable {
         enableLsd: Bool = true,
         enableTrackers: Bool = true,
         defaultTrackersText: String = "",
+        trackerListURL: String = "",
         blocklistURL: String = ""
     ) {
         self.downloadDirectoryPath = downloadDirectoryPath
@@ -80,6 +82,7 @@ public struct RippleSettings: Codable, Equatable, Sendable {
         self.enableLsd = enableLsd
         self.enableTrackers = enableTrackers
         self.defaultTrackersText = defaultTrackersText
+        self.trackerListURL = trackerListURL
         self.blocklistURL = blocklistURL
     }
 
@@ -109,6 +112,7 @@ public struct RippleSettings: Codable, Equatable, Sendable {
         enableLsd = try c.decodeIfPresent(Bool.self, forKey: .enableLsd) ?? defaults.enableLsd
         enableTrackers = try c.decodeIfPresent(Bool.self, forKey: .enableTrackers) ?? defaults.enableTrackers
         defaultTrackersText = try c.decodeIfPresent(String.self, forKey: .defaultTrackersText) ?? defaults.defaultTrackersText
+        trackerListURL = try c.decodeIfPresent(String.self, forKey: .trackerListURL) ?? defaults.trackerListURL
         blocklistURL = try c.decodeIfPresent(String.self, forKey: .blocklistURL) ?? defaults.blocklistURL
     }
 
@@ -145,6 +149,19 @@ public struct RippleSettings: Codable, Equatable, Sendable {
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+    }
+
+    public var effectiveTrackerListURL: URL? {
+        let trimmed = trackerListURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host,
+              !host.isEmpty else {
+            return nil
+        }
+        return url
     }
 
     public var effectiveDownloadLimitBps: UInt64? {
