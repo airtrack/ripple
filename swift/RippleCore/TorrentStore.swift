@@ -92,6 +92,7 @@ public final class TorrentStore {
     public private(set) var torrents: [TorrentSummary] = []
     public private(set) var selectedDetail: TorrentDetail?
     public private(set) var peerRows: [PeerDisplayRow] = []
+    public private(set) var isGeoIPEnabled: Bool = false
     public private(set) var speedHistory: [UInt32: [SpeedSample]] = [:]
     public private(set) var sessionSpeedHistory: [SpeedSample] = []
     public private(set) var lastErrorMessage: String?
@@ -133,6 +134,9 @@ public final class TorrentStore {
     private let trackerListFetcher: any TrackerListFetching
     private let sleepController = SleepPreventionController()
     private var peerRateTracker = PeerRateTracker()
+    private var geoipResolver: PeerGeoIPResolver?
+    private var loadedGeoIPPath: String?
+    private var geoipLoadGeneration: UInt64 = 0
     private var pollingTask: Task<Void, Never>?
     private var isPollingInFlight = false
     private var pendingRefreshRequested = false
@@ -159,6 +163,15 @@ public final class TorrentStore {
         self.notifier = notifier
         self.trackerListFetcher = trackerListFetcher
         self.engineFactory = engineFactory
+
+        let initialGeoIPPath = settings.effectiveGeoIPDatabasePath
+        self.loadedGeoIPPath = initialGeoIPPath
+        if let initialGeoIPPath {
+            self.geoipResolver = try? PeerGeoIPResolver(contentsOfPath: initialGeoIPPath)
+        } else {
+            self.geoipResolver = nil
+        }
+        self.isGeoIPEnabled = self.geoipResolver != nil
     }
 
     public static func makeLiveStore() throws -> TorrentStore {
@@ -286,11 +299,12 @@ public final class TorrentStore {
         } else {
             selectedDetail = snapshot.selectedDetail
             if let detail = snapshot.selectedDetail {
-                peerRows = peerRateTracker.update(
+                let rawRows = peerRateTracker.update(
                     torrentID: detail.summary.id,
                     peers: detail.peers,
                     at: timestamp
                 )
+                peerRows = applyingGeoIP(to: rawRows)
             } else {
                 peerRows = []
             }
@@ -659,6 +673,10 @@ public final class TorrentStore {
             updateSleepAssertion()
             onDockStatusChanged?(currentDockStatus)
 
+            if newSettings.effectiveGeoIPDatabasePath != loadedGeoIPPath {
+                await reloadGeoIPResolver(for: newSettings.effectiveGeoIPDatabasePath)
+            }
+
             if newSettings.effectiveDownloadLimitBps != previousSettings.effectiveDownloadLimitBps
                 || newSettings.effectiveUploadLimitBps != previousSettings.effectiveUploadLimitBps {
                 do {
@@ -681,6 +699,9 @@ public final class TorrentStore {
             settings = newSettings
             if let defaults {
                 newSettings.save(to: defaults)
+            }
+            if newSettings.effectiveGeoIPDatabasePath != loadedGeoIPPath {
+                await reloadGeoIPResolver(for: newSettings.effectiveGeoIPDatabasePath)
             }
             updateSleepAssertion()
             onDockStatusChanged?(currentDockStatus)
@@ -722,6 +743,9 @@ public final class TorrentStore {
             hasSeenInitialSnapshot = false
             knownUnfinishedIDs.removeAll()
             isRestartingEngine = false
+            if newSettings.effectiveGeoIPDatabasePath != loadedGeoIPPath {
+                await reloadGeoIPResolver(for: newSettings.effectiveGeoIPDatabasePath)
+            }
             updateSleepAssertion()
             onDockStatusChanged?(currentDockStatus)
             await pollOnce()
@@ -924,6 +948,50 @@ public final class TorrentStore {
                 try engine.pauseTorrent(torrentId: id)
             }.value
             await self?.pollOnce()
+        }
+    }
+
+    private func reloadGeoIPResolver(for path: String?) async {
+        geoipLoadGeneration &+= 1
+        let generation = geoipLoadGeneration
+
+        guard let path else {
+            geoipResolver = nil
+            loadedGeoIPPath = nil
+            isGeoIPEnabled = false
+            peerRows = applyingGeoIP(to: peerRows)
+            return
+        }
+
+        let resolved = await Task.detached(priority: .userInitiated) {
+            try? PeerGeoIPResolver(contentsOfPath: path)
+        }.value
+
+        guard generation == geoipLoadGeneration else { return }
+        geoipResolver = resolved
+        loadedGeoIPPath = path
+        isGeoIPEnabled = resolved != nil
+        peerRows = applyingGeoIP(to: peerRows)
+    }
+
+    private func applyingGeoIP(to rows: [PeerDisplayRow]) -> [PeerDisplayRow] {
+        guard let resolver = geoipResolver else {
+            return rows.map { row in
+                PeerDisplayRow(
+                    peer: row.peer,
+                    downloadRateBps: row.downloadRateBps,
+                    uploadRateBps: row.uploadRateBps,
+                    region: nil
+                )
+            }
+        }
+        return rows.map { row in
+            PeerDisplayRow(
+                peer: row.peer,
+                downloadRateBps: row.downloadRateBps,
+                uploadRateBps: row.uploadRateBps,
+                region: resolver.region(forPeerAddress: row.peer.address)
+            )
         }
     }
 }

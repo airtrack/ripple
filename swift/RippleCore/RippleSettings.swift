@@ -8,6 +8,7 @@ public struct RippleSettings: Codable, Equatable, Sendable {
     public var preventSleepWhileActive: Bool
     public var notifyOnDownloadComplete: Bool
     public var showDockSpeedBadges: Bool
+    public var geoipDatabasePath: String
 
     public var globalDownloadLimitKbps: Int?
     public var globalUploadLimitKbps: Int?
@@ -40,6 +41,7 @@ public struct RippleSettings: Codable, Equatable, Sendable {
         preventSleepWhileActive: Bool = true,
         notifyOnDownloadComplete: Bool = true,
         showDockSpeedBadges: Bool = true,
+        geoipDatabasePath: String = "",
         globalDownloadLimitKbps: Int? = nil,
         globalUploadLimitKbps: Int? = nil,
         defaultPeerLimit: Int = 128,
@@ -66,6 +68,7 @@ public struct RippleSettings: Codable, Equatable, Sendable {
         self.preventSleepWhileActive = preventSleepWhileActive
         self.notifyOnDownloadComplete = notifyOnDownloadComplete
         self.showDockSpeedBadges = showDockSpeedBadges
+        self.geoipDatabasePath = geoipDatabasePath
         self.globalDownloadLimitKbps = globalDownloadLimitKbps
         self.globalUploadLimitKbps = globalUploadLimitKbps
         self.defaultPeerLimit = defaultPeerLimit
@@ -96,6 +99,7 @@ public struct RippleSettings: Codable, Equatable, Sendable {
         preventSleepWhileActive = try c.decodeIfPresent(Bool.self, forKey: .preventSleepWhileActive) ?? defaults.preventSleepWhileActive
         notifyOnDownloadComplete = try c.decodeIfPresent(Bool.self, forKey: .notifyOnDownloadComplete) ?? defaults.notifyOnDownloadComplete
         showDockSpeedBadges = try c.decodeIfPresent(Bool.self, forKey: .showDockSpeedBadges) ?? defaults.showDockSpeedBadges
+        geoipDatabasePath = try c.decodeIfPresent(String.self, forKey: .geoipDatabasePath) ?? defaults.geoipDatabasePath
         globalDownloadLimitKbps = try c.decodeIfPresent(Int.self, forKey: .globalDownloadLimitKbps)
         globalUploadLimitKbps = try c.decodeIfPresent(Int.self, forKey: .globalUploadLimitKbps)
         defaultPeerLimit = try c.decodeIfPresent(Int.self, forKey: .defaultPeerLimit) ?? defaults.defaultPeerLimit
@@ -180,6 +184,11 @@ public struct RippleSettings: Codable, Equatable, Sendable {
             return Self.defaultDownloadDirectory()
         }
         return URL(fileURLWithPath: trimmed, isDirectory: true)
+    }
+
+    public var effectiveGeoIPDatabasePath: String? {
+        let expanded = MMDBReader.expandPath(geoipDatabasePath)
+        return expanded.isEmpty ? nil : expanded
     }
 
     public func makeEngineConfig(stateDirectory: URL = Self.defaultStateDirectory()) -> EngineConfig {

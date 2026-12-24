@@ -307,11 +307,18 @@ public struct PeerDisplayRow: Identifiable, Sendable, Equatable, Hashable {
     public let peer: PeerInfo
     public let downloadRateBps: UInt64
     public let uploadRateBps: UInt64
+    public let region: PeerRegion?
 
-    public init(peer: PeerInfo, downloadRateBps: UInt64, uploadRateBps: UInt64) {
+    public init(
+        peer: PeerInfo,
+        downloadRateBps: UInt64,
+        uploadRateBps: UInt64,
+        region: PeerRegion? = nil
+    ) {
         self.peer = peer
         self.downloadRateBps = downloadRateBps
         self.uploadRateBps = uploadRateBps
+        self.region = region
     }
 }
 

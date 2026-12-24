@@ -47,7 +47,7 @@ struct InspectorPeersTab: View {
     private func peerCard(row: PeerDisplayRow) -> some View {
         switch row.peer.state {
         case "connecting":
-            connectingPeerCard(address: row.peer.address)
+            connectingPeerCard(row: row)
         default:
             livePeerCard(row: row)
         }
@@ -56,6 +56,10 @@ struct InspectorPeersTab: View {
     private func livePeerCard(row: PeerDisplayRow) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
+                if let region = row.region {
+                    PeerRegionIconView(region: region)
+                }
+
                 Text(row.peer.address)
                     .font(.caption.monospaced())
                     .lineLimit(1)
@@ -114,10 +118,14 @@ struct InspectorPeersTab: View {
         .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
-    private func connectingPeerCard(address: String) -> some View {
+    private func connectingPeerCard(row: PeerDisplayRow) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text(address)
+                if let region = row.region {
+                    PeerRegionIconView(region: region)
+                }
+
+                Text(row.peer.address)
                     .font(.caption.monospaced())
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -180,6 +188,36 @@ struct InspectorPeersTab: View {
         case .socks: return .orange
         case .unknown: return .secondary
         }
+    }
+}
+
+private struct PeerRegionIconView: View {
+    let region: PeerRegion
+
+    var body: some View {
+        Group {
+            switch region.presentation {
+            case .flagEmoji(let emoji):
+                Text(emoji)
+                    .font(.system(size: 13))
+                    .frame(minWidth: 16, alignment: .center)
+            case .codeBadge(let code):
+                Text(code)
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(.quaternary.opacity(0.85), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            case .symbol(let name):
+                Image(systemName: name)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 16, alignment: .center)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel(region.localizedLabel())
+        .help(region.localizedLabel())
     }
 }
 

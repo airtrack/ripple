@@ -220,6 +220,8 @@
 "Searching for peers via DHT, Trackers, and Local Discovery…" = "Searching for peers via DHT, Trackers, and Local Discovery…";
 "Establishing connection…" = "Establishing connection…";
 "%lld pieces" = "%lld pieces";
+"Local Network" = "Local Network";
+"Unknown Region" = "Unknown Region";
 "%lld Trackers" = "%lld Trackers";
 "No Embedded Trackers" = "No Embedded Trackers";
 "This task relies on DHT, PEX, and Local Service Discovery for peers." = "This task relies on DHT, PEX, and Local Service Discovery for peers.";
@@ -293,6 +295,17 @@
 "Auto-pause seeding when target share ratio is reached" = "Auto-pause seeding when target share ratio is reached";
 "Target Share Ratio" = "Target Share Ratio";
 "e.g. 2.0" = "e.g. 2.0";
+"Peer GeoIP Database (Optional)" = "Peer GeoIP Database (Optional)";
+"/path/to/GeoLite2-Country.mmdb" = "/path/to/GeoLite2-Country.mmdb";
+"Choose…" = "Choose…";
+"Clear" = "Clear";
+"Optional local .mmdb database used to display peer country/region icons. Leave empty or invalid to disable (no engine restart required)." = "Optional local .mmdb database used to display peer country/region icons. Leave empty or invalid to disable (no engine restart required).";
+"Valid MMDB: %@ (%@)" = "Valid MMDB: %@ (%@)";
+"Valid MMDB database (%@)" = "Valid MMDB database (%@)";
+"File not found — peer country display will be disabled." = "File not found — peer country display will be disabled.";
+"Path points to a folder — peer country display will be disabled." = "Path points to a folder — peer country display will be disabled.";
+"Unable to read file — peer country display will be disabled." = "Unable to read file — peer country display will be disabled.";
+"Invalid MMDB file — peer country display will be disabled." = "Invalid MMDB file — peer country display will be disabled.";
 "Global Rate Limits (Applied Immediately)" = "Global Rate Limits (Applied Immediately)";
 "Limit global download speed" = "Limit global download speed";
 "Max Download Speed (KB/s)" = "Max Download Speed (KB/s)";

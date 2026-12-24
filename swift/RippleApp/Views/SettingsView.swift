@@ -1,6 +1,7 @@
 import AppKit
 import RippleCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Bindable var store: TorrentStore
@@ -18,10 +19,17 @@ struct SettingsView: View {
         let isError: Bool
     }
 
+    private struct GeoIPStatusFeedback: Equatable {
+        let message: String
+        let symbolName: String
+        let isValid: Bool
+    }
+
     @State private var statusFeedback: String?
     @State private var saveErrorMessage: String?
     @State private var isTestingTrackerList = false
     @State private var trackerListTestFeedback: TrackerListTestFeedback?
+    @State private var geoipValidationStatus: MMDBValidationStatus = .empty
 
     var body: some View {
         VStack(spacing: 0) {
@@ -66,6 +74,21 @@ struct SettingsView: View {
             if !hasChanges {
                 syncDraftFromStore()
             }
+        }
+        .task(id: draft.geoipDatabasePath) {
+            let targetPath = draft.geoipDatabasePath
+            let trimmed = targetPath.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                geoipValidationStatus = .empty
+                return
+            }
+            let status = await Task.detached(priority: .utility) {
+                MMDBReader.validate(atPath: trimmed)
+            }.value
+            guard !Task.isCancelled, draft.geoipDatabasePath == targetPath else {
+                return
+            }
+            geoipValidationStatus = status
         }
     }
 
@@ -126,6 +149,48 @@ struct SettingsView: View {
                                 syncRatioToDraft(enabled: ratioLimitEnabled, text: newValue)
                             }
                     }
+                }
+            }
+
+            Section("Peer GeoIP Database (Optional)") {
+                HStack(spacing: 8) {
+                    TextField(
+                        "/path/to/GeoLite2-Country.mmdb",
+                        text: $draft.geoipDatabasePath,
+                        prompt: Text("/path/to/GeoLite2-Country.mmdb")
+                    )
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.leading)
+
+                    Button("Choose…") {
+                        chooseGeoIPDatabaseFile()
+                    }
+
+                    if !draft.geoipDatabasePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Button {
+                            draft.geoipDatabasePath = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Clear")
+                    }
+                }
+
+                Text("Optional local .mmdb database used to display peer country/region icons. Leave empty or invalid to disable (no engine restart required).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if let feedback = geoipStatusFeedback {
+                    HStack(spacing: 5) {
+                        Image(systemName: feedback.symbolName)
+                            .font(.caption)
+                        Text(feedback.message)
+                            .font(.caption)
+                    }
+                    .foregroundStyle(feedback.isValid ? .green : .orange)
                 }
             }
         }
@@ -531,6 +596,47 @@ struct SettingsView: View {
         }
     }
 
+    private var geoipStatusFeedback: GeoIPStatusFeedback? {
+        switch geoipValidationStatus {
+        case .empty:
+            return nil
+        case .valid(let metadata):
+            let ipLabel = metadata.ipVersion == 6 ? "IPv4 / IPv6" : "IPv4"
+            let message = metadata.databaseType.isEmpty
+                ? RippleL10n.format("Valid MMDB database (%@)", ipLabel)
+                : RippleL10n.format("Valid MMDB: %@ (%@)", metadata.databaseType, ipLabel)
+            return GeoIPStatusFeedback(
+                message: message,
+                symbolName: "checkmark.circle.fill",
+                isValid: true
+            )
+        case .fileNotFound:
+            return GeoIPStatusFeedback(
+                message: RippleL10n.string("File not found — peer country display will be disabled."),
+                symbolName: "exclamationmark.triangle.fill",
+                isValid: false
+            )
+        case .isDirectory:
+            return GeoIPStatusFeedback(
+                message: RippleL10n.string("Path points to a folder — peer country display will be disabled."),
+                symbolName: "exclamationmark.triangle.fill",
+                isValid: false
+            )
+        case .unreadable:
+            return GeoIPStatusFeedback(
+                message: RippleL10n.string("Unable to read file — peer country display will be disabled."),
+                symbolName: "exclamationmark.triangle.fill",
+                isValid: false
+            )
+        case .invalidFormat:
+            return GeoIPStatusFeedback(
+                message: RippleL10n.string("Invalid MMDB file — peer country display will be disabled."),
+                symbolName: "exclamationmark.triangle.fill",
+                isValid: false
+            )
+        }
+    }
+
     private func chooseDownloadDirectory() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -538,6 +644,19 @@ struct SettingsView: View {
         panel.canCreateDirectories = true
         if panel.runModal() == .OK, let url = panel.url {
             draft.downloadDirectoryPath = url.path
+        }
+    }
+
+    private func chooseGeoIPDatabaseFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        if let mmdbType = UTType(filenameExtension: "mmdb") {
+            panel.allowedContentTypes = [mmdbType]
+        }
+        if panel.runModal() == .OK, let url = panel.url {
+            draft.geoipDatabasePath = url.path
         }
     }
 

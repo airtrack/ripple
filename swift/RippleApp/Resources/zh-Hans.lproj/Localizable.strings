@@ -220,6 +220,8 @@
 "Searching for peers via DHT, Trackers, and Local Discovery…" = "正在通过 DHT、Trackers 与本地发现寻找节点…";
 "Establishing connection…" = "正在建立连接…";
 "%lld pieces" = "%lld 块";
+"Local Network" = "局域网";
+"Unknown Region" = "未知地区";
 "%lld Trackers" = "共 %lld 个 Trackers";
 "No Embedded Trackers" = "无内置 Tracker";
 "This task relies on DHT, PEX, and Local Service Discovery for peers." = "此任务目前依赖 DHT、PEX 与本地网络发现获取节点。";
@@ -293,6 +295,17 @@
 "Auto-pause seeding when target share ratio is reached" = "达到目标分享率时自动暂停做种";
 "Target Share Ratio" = "目标分享率";
 "e.g. 2.0" = "例如 2.0";
+"Peer GeoIP Database (Optional)" = "Peer 国家地区数据库（可选）";
+"/path/to/GeoLite2-Country.mmdb" = "/path/to/GeoLite2-Country.mmdb";
+"Choose…" = "选择…";
+"Clear" = "清除";
+"Optional local .mmdb database used to display peer country/region icons. Leave empty or invalid to disable (no engine restart required)." = "可选的本地 .mmdb 数据库，用于在 Peer IP 旁显示国家/地区图标。留空或文件无效时不启用（无需重启引擎）。";
+"Valid MMDB: %@ (%@)" = "有效的 MMDB：%@（%@）";
+"Valid MMDB database (%@)" = "有效的 MMDB 数据库（%@）";
+"File not found — peer country display will be disabled." = "未找到该文件，将不启用 Peer 国家地区显示。";
+"Path points to a folder — peer country display will be disabled." = "所选路径是文件夹，将不启用 Peer 国家地区显示。";
+"Unable to read file — peer country display will be disabled." = "无法读取该文件，将不启用 Peer 国家地区显示。";
+"Invalid MMDB file — peer country display will be disabled." = "无效的 MMDB 文件，将不启用 Peer 国家地区显示。";
 "Global Rate Limits (Applied Immediately)" = "全局限速（即时热生效）";
 "Limit global download speed" = "限制全局下载速度";
 "Max Download Speed (KB/s)" = "最大下载速率 (KB/s)";

@@ -428,8 +428,10 @@ final class RippleCoreTests: XCTestCase {
         hotChange.notifyOnDownloadComplete = false
         hotChange.showDockSpeedBadges = false
         hotChange.trackerListURL = "https://cf.trackerslist.com/best.txt"
+        hotChange.geoipDatabasePath = "/tmp/GeoLite2-Country.mmdb"
         XCTAssertFalse(hotChange.requiresEngineRestart(comparedTo: base))
         XCTAssertEqual(hotChange.effectiveTrackerListURL?.absoluteString, "https://cf.trackerslist.com/best.txt")
+        XCTAssertEqual(hotChange.effectiveGeoIPDatabasePath, "/tmp/GeoLite2-Country.mmdb")
 
         var invalidTrackerURL = base
         invalidTrackerURL.trackerListURL = "udp://tracker.example.org:1337/announce"
@@ -821,6 +823,8 @@ final class RippleCoreTests: XCTestCase {
         let decoded = try JSONDecoder().decode(RippleSettings.self, from: legacyJSON)
         XCTAssertEqual(decoded.trackerListURL, "")
         XCTAssertNil(decoded.effectiveTrackerListURL)
+        XCTAssertEqual(decoded.geoipDatabasePath, "")
+        XCTAssertNil(decoded.effectiveGeoIPDatabasePath)
     }
 
     @MainActor
@@ -962,5 +966,436 @@ final class RippleCoreTests: XCTestCase {
         let failed = await store.exportTorrentFile(normal, to: outURL)
         XCTAssertFalse(failed)
         XCTAssertNotNil(store.lastErrorMessage)
+    }
+
+    func testPeerRegionEmojiAndFallbackPresentation() {
+        XCTAssertEqual(PeerRegion.rawFlagEmoji(for: "us"), "🇺🇸")
+        XCTAssertEqual(PeerRegion.rawFlagEmoji(for: "JP"), "🇯🇵")
+        XCTAssertNil(PeerRegion.rawFlagEmoji(for: "A1"))
+        XCTAssertNil(PeerRegion.rawFlagEmoji(for: "USA"))
+
+        XCTAssertEqual(PeerRegion.country(code: "US").presentation, .flagEmoji("🇺🇸"))
+        XCTAssertEqual(PeerRegion.country(code: "AP").presentation, .codeBadge("AP"))
+        XCTAssertEqual(PeerRegion.country(code: "XX").presentation, .codeBadge("XX"))
+        XCTAssertEqual(PeerRegion.country(code: "A1").presentation, .codeBadge("A1"))
+        XCTAssertEqual(
+            PeerRegion.country(code: "TW").presentation(emojiSupportCheck: { _, _ in false }),
+            .codeBadge("TW")
+        )
+        XCTAssertEqual(PeerRegion.localNetwork.presentation, .symbol("network"))
+        XCTAssertEqual(PeerRegion.unknown.presentation, .symbol("globe"))
+
+        let enLabel = PeerRegion.country(code: "US").localizedLabel(locale: Locale(identifier: "en"))
+        XCTAssertTrue(enLabel.contains("United States"))
+        XCTAssertTrue(enLabel.contains("US"))
+        XCTAssertEqual(PeerRegion.country(code: "AP").localizedLabel(locale: Locale(identifier: "en")), "AP")
+    }
+
+    func testMMDBReaderSupportsRecordSizesIPv4IPv6PointersAndSchemas() throws {
+        // Test 24-bit, 28-bit, and 32-bit IPv6 trees containing:
+        // - 8.8.8.0/24 -> nested MaxMind schema with pointer-compressed key & nested map -> US
+        // - 1.1.1.0/24 -> flat IPinfo schema (`country: "JP"`) -> JP
+        // - 9.9.9.0/24 -> `registered_country` fallback (`registered_country.iso_code: "DE"`) -> DE
+        // - 2001:db8::/32 -> nested MaxMind schema -> GB
+        for recordSize in [UInt16(24), UInt16(28), UInt16(32)] {
+            let dbData = SyntheticMMDBBuilder.buildIPv6Fixture(recordSize: recordSize)
+            let reader = try MMDBReader(data: dbData)
+            XCTAssertEqual(reader.metadata.databaseType, "GeoLite2-Country")
+            XCTAssertEqual(reader.metadata.ipVersion, 6)
+            XCTAssertEqual(reader.metadata.recordSize, recordSize)
+
+            XCTAssertEqual(reader.lookupCountryCode(forIP: "8.8.8.8:51413"), "US")
+            XCTAssertEqual(reader.lookupCountryCode(forIP: "[::ffff:8.8.8.8]:6881"), "US")
+            XCTAssertEqual(reader.lookupCountryCode(forIP: "1.1.1.1:6881"), "JP")
+            XCTAssertEqual(reader.lookupCountryCode(forIP: "9.9.9.9:12345"), "DE")
+            XCTAssertEqual(reader.lookupCountryCode(forIP: "[2001:db8::42]:51413"), "GB")
+            XCTAssertNil(reader.lookupCountryCode(forIP: "203.0.113.9:6881"))
+            XCTAssertNil(reader.lookupCountryCode(forIP: "192.168.1.5:6881"))
+        }
+
+        // Test IPv4-only MMDB (unwraps IPv4-mapped IPv6 and rejects pure IPv6).
+        let v4Data = SyntheticMMDBBuilder.buildIPv4OnlyFixture()
+        let v4Reader = try MMDBReader(data: v4Data)
+        XCTAssertEqual(v4Reader.metadata.ipVersion, 4)
+        XCTAssertEqual(v4Reader.lookupCountryCode(forIP: "8.8.8.8:51413"), "US")
+        XCTAssertEqual(v4Reader.lookupCountryCode(forIP: "[::ffff:8.8.8.8]:51413"), "US")
+        XCTAssertNil(v4Reader.lookupCountryCode(forIP: "[2001:db8::1]:51413"))
+    }
+
+    func testMMDBValidationHandlesEmptyMissingDirectoryCorruptAndSymlinkFiles() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ripple-mmdb-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        XCTAssertEqual(MMDBReader.validate(atPath: "   "), .empty)
+        XCTAssertEqual(
+            MMDBReader.validate(atPath: tempDir.appendingPathComponent("missing.mmdb").path),
+            .fileNotFound
+        )
+        XCTAssertEqual(MMDBReader.validate(atPath: tempDir.path), .isDirectory)
+
+        let corruptURL = tempDir.appendingPathComponent("corrupt.mmdb")
+        try Data("not a valid mmdb database payload at all".utf8).write(to: corruptURL)
+        XCTAssertEqual(MMDBReader.validate(atPath: corruptURL.path), .invalidFormat)
+
+        let validURL = tempDir.appendingPathComponent("Country.mmdb")
+        try SyntheticMMDBBuilder.buildIPv6Fixture(recordSize: 24).write(to: validURL)
+        guard case .valid(let meta) = MMDBReader.validate(atPath: validURL.path) else {
+            return XCTFail("Expected valid MMDB metadata")
+        }
+        XCTAssertEqual(meta.databaseType, "GeoLite2-Country")
+        XCTAssertEqual(meta.ipVersion, 6)
+
+        let symlinkURL = tempDir.appendingPathComponent("Country-link.mmdb")
+        try FileManager.default.createSymbolicLink(at: symlinkURL, withDestinationURL: validURL)
+        guard case .valid(let linkedMeta) = MMDBReader.validate(atPath: symlinkURL.path) else {
+            return XCTFail("Expected valid MMDB metadata via symlink")
+        }
+        XCTAssertEqual(linkedMeta, meta)
+    }
+
+    @MainActor
+    func testTorrentStoreHotReloadsGeoIPAndDisablesOnEmptyOrInvalidPath() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ripple-store-geoip-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let validMMDB = tempDir.appendingPathComponent("GeoLite2-Country.mmdb")
+        try SyntheticMMDBBuilder.buildIPv6Fixture(recordSize: 28).write(to: validMMDB)
+
+        let invalidMMDB = tempDir.appendingPathComponent("broken.mmdb")
+        try Data("garbage".utf8).write(to: invalidMMDB)
+
+        let torrent = makeTorrent(id: 1, name: "Debian.iso", status: .downloading)
+        let peers = [
+            PeerInfo(address: "8.8.8.8:51413", clientName: "qBittorrent", protocol: .tcp, state: "live", fetchedBytes: 100, uploadedBytes: 0, downloadedPieces: 1, errors: 0),
+            PeerInfo(address: "1.1.1.1:6881", clientName: "Transmission", protocol: .utp, state: "live", fetchedBytes: 50, uploadedBytes: 0, downloadedPieces: 0, errors: 0),
+            PeerInfo(address: "192.168.1.42:51413", clientName: "Ripple", protocol: .tcp, state: "live", fetchedBytes: 10, uploadedBytes: 0, downloadedPieces: 0, errors: 0),
+            PeerInfo(address: "203.0.113.5:51413", clientName: "", protocol: .unknown, state: "connecting", fetchedBytes: 0, uploadedBytes: 0, downloadedPieces: 0, errors: 0),
+        ]
+        let detail = TorrentDetail(
+            summary: torrent,
+            files: [],
+            peers: peers,
+            trackers: [],
+            pieceBuckets: [],
+            pieceHaveBits: Data(),
+            averagePieceDownloadMs: nil,
+            seenPeers: 4,
+            liveTcpPeers: 2,
+            liveUtpPeers: 1,
+            connectingPeers: 1,
+            queuedPeers: 0
+        )
+        let engine = MockRippleEngine(
+            snapshot: EngineSnapshot(
+                overview: makeOverview(),
+                torrents: [torrent],
+                selectedDetail: detail
+            )
+        )
+
+        // 1. Default empty path -> GeoIP disabled, all peer regions are nil.
+        let store = TorrentStore(engine: engine)
+        store.selectedTorrentID = 1
+        await store.pollOnce()
+        XCTAssertFalse(store.isGeoIPEnabled)
+        XCTAssertEqual(store.peerRows.count, 4)
+        XCTAssertTrue(store.peerRows.allSatisfy { $0.region == nil })
+
+        // 2. Hot-applying valid MMDB path enables GeoIP immediately without engine restart.
+        var enabledSettings = store.settings
+        enabledSettings.geoipDatabasePath = validMMDB.path
+        let appliedValid = await store.applySettings(enabledSettings)
+        XCTAssertTrue(appliedValid)
+        XCTAssertEqual(engine.shutdownCount, 0)
+        XCTAssertTrue(store.isGeoIPEnabled)
+        XCTAssertEqual(
+            store.peerRows.map(\.region),
+            [.country(code: "US"), .country(code: "JP"), .localNetwork, .unknown]
+        )
+
+        // 3. Switching to an invalid MMDB file disables GeoIP cleanly without failing save.
+        var invalidSettings = store.settings
+        invalidSettings.geoipDatabasePath = invalidMMDB.path
+        let appliedInvalid = await store.applySettings(invalidSettings)
+        XCTAssertTrue(appliedInvalid)
+        XCTAssertEqual(engine.shutdownCount, 0)
+        XCTAssertFalse(store.isGeoIPEnabled)
+        XCTAssertTrue(store.peerRows.allSatisfy { $0.region == nil })
+
+        // 4. Clearing the path keeps GeoIP disabled.
+        var clearedSettings = store.settings
+        clearedSettings.geoipDatabasePath = ""
+        let appliedCleared = await store.applySettings(clearedSettings)
+        XCTAssertTrue(appliedCleared)
+        XCTAssertFalse(store.isGeoIPEnabled)
+        XCTAssertTrue(store.peerRows.allSatisfy { $0.region == nil })
+    }
+}
+
+private enum SyntheticMMDBBuilder {
+    private final class TreeNode {
+        var left: Edge = .empty
+        var right: Edge = .empty
+    }
+
+    private enum Edge {
+        case empty
+        case node(Int)
+        case dataOffset(Int)
+    }
+
+    static func buildIPv6Fixture(recordSize: UInt16) -> Data {
+        var dataSection = Data()
+        // Shared key string at offset 0 to test pointer dereferencing in map keys.
+        let isoCodeKeyOffset = dataSection.count
+        appendUTF8("iso_code", to: &dataSection)
+
+        // Nested US country record using pointer for `"iso_code"` plus an extra map before it to test skipping.
+        let usCountryMapOffset = dataSection.count
+        appendMapHeader(pairCount: 2, to: &dataSection)
+        appendUTF8("names", to: &dataSection)
+        appendMapHeader(pairCount: 1, to: &dataSection)
+        appendUTF8("en", to: &dataSection)
+        appendUTF8("United States", to: &dataSection)
+        appendPointer(offset: isoCodeKeyOffset, to: &dataSection)
+        appendUTF8("US", to: &dataSection)
+
+        let usRecordOffset = dataSection.count
+        appendMapHeader(pairCount: 2, to: &dataSection)
+        appendUTF8("is_in_european_union", to: &dataSection)
+        appendBool(false, to: &dataSection)
+        appendUTF8("country", to: &dataSection)
+        appendPointer(offset: usCountryMapOffset, to: &dataSection)
+
+        // Flat IPinfo record: `{ "continent": "AS", "country": "JP" }`
+        let jpRecordOffset = dataSection.count
+        appendMapHeader(pairCount: 2, to: &dataSection)
+        appendUTF8("continent", to: &dataSection)
+        appendUTF8("AS", to: &dataSection)
+        appendUTF8("country", to: &dataSection)
+        appendUTF8("JP", to: &dataSection)
+
+        // `registered_country` fallback record: `{ "registered_country": { "iso_code": "DE" } }`
+        let deRecordOffset = dataSection.count
+        appendMapHeader(pairCount: 1, to: &dataSection)
+        appendUTF8("registered_country", to: &dataSection)
+        appendMapHeader(pairCount: 1, to: &dataSection)
+        appendPointer(offset: isoCodeKeyOffset, to: &dataSection)
+        appendUTF8("DE", to: &dataSection)
+
+        // IPv6 GB record: `{ "country": { "iso_code": "GB" } }`
+        let gbRecordOffset = dataSection.count
+        appendMapHeader(pairCount: 1, to: &dataSection)
+        appendUTF8("country", to: &dataSection)
+        appendMapHeader(pairCount: 1, to: &dataSection)
+        appendUTF8("iso_code", to: &dataSection)
+        appendUTF8("GB", to: &dataSection)
+
+        var nodes = [TreeNode()]
+        // IPv4 entries live under ::/96 (96 zero bits + prefix).
+        insert(prefixBits: Array(repeating: 0, count: 96) + bits(of: [8, 8, 8], count: 24), dataOffset: usRecordOffset, into: &nodes)
+        insert(prefixBits: Array(repeating: 0, count: 96) + bits(of: [1, 1, 1], count: 24), dataOffset: jpRecordOffset, into: &nodes)
+        insert(prefixBits: Array(repeating: 0, count: 96) + bits(of: [9, 9, 9], count: 24), dataOffset: deRecordOffset, into: &nodes)
+        // IPv6 2001:db8::/32
+        insert(prefixBits: bits(of: [0x20, 0x01, 0x0D, 0xB8], count: 32), dataOffset: gbRecordOffset, into: &nodes)
+
+        return serialize(
+            nodes: nodes,
+            dataSection: dataSection,
+            recordSize: recordSize,
+            ipVersion: 6,
+            databaseType: "GeoLite2-Country"
+        )
+    }
+
+    static func buildIPv4OnlyFixture() -> Data {
+        var dataSection = Data()
+        let usOffset = dataSection.count
+        appendMapHeader(pairCount: 1, to: &dataSection)
+        appendUTF8("country", to: &dataSection)
+        appendMapHeader(pairCount: 1, to: &dataSection)
+        appendUTF8("iso_code", to: &dataSection)
+        appendUTF8("US", to: &dataSection)
+
+        var nodes = [TreeNode()]
+        insert(prefixBits: bits(of: [8, 8, 8], count: 24), dataOffset: usOffset, into: &nodes)
+
+        return serialize(
+            nodes: nodes,
+            dataSection: dataSection,
+            recordSize: 24,
+            ipVersion: 4,
+            databaseType: "DBIP-Country-Lite"
+        )
+    }
+
+    private static func bits(of bytes: [UInt8], count: Int) -> [UInt8] {
+        var out: [UInt8] = []
+        out.reserveCapacity(count)
+        for byte in bytes {
+            for shift in stride(from: 7, through: 0, by: -1) {
+                if out.count == count { return out }
+                out.append((byte >> shift) & 1)
+            }
+        }
+        return out
+    }
+
+    private static func insert(prefixBits: [UInt8], dataOffset: Int, into nodes: inout [TreeNode]) {
+        var current = 0
+        for (idx, bit) in prefixBits.enumerated() {
+            let isLast = idx == prefixBits.count - 1
+            if isLast {
+                if bit == 0 {
+                    nodes[current].left = .dataOffset(dataOffset)
+                } else {
+                    nodes[current].right = .dataOffset(dataOffset)
+                }
+            } else {
+                let existing = bit == 0 ? nodes[current].left : nodes[current].right
+                switch existing {
+                case .node(let nextIdx):
+                    current = nextIdx
+                default:
+                    let nextIdx = nodes.count
+                    nodes.append(TreeNode())
+                    if bit == 0 {
+                        nodes[current].left = .node(nextIdx)
+                    } else {
+                        nodes[current].right = .node(nextIdx)
+                    }
+                    current = nextIdx
+                }
+            }
+        }
+    }
+
+    private static func serialize(
+        nodes: [TreeNode],
+        dataSection: Data,
+        recordSize: UInt16,
+        ipVersion: UInt16,
+        databaseType: String
+    ) -> Data {
+        let nodeCount = UInt32(nodes.count)
+        var out = Data()
+
+        func encodeEdge(_ edge: Edge) -> UInt32 {
+            switch edge {
+            case .empty:
+                return nodeCount
+            case .node(let idx):
+                return UInt32(idx)
+            case .dataOffset(let offset):
+                return nodeCount + 16 + UInt32(offset)
+            }
+        }
+
+        for node in nodes {
+            let left = encodeEdge(node.left)
+            let right = encodeEdge(node.right)
+            switch recordSize {
+            case 24:
+                out.append(contentsOf: [
+                    UInt8((left >> 16) & 0xFF), UInt8((left >> 8) & 0xFF), UInt8(left & 0xFF),
+                    UInt8((right >> 16) & 0xFF), UInt8((right >> 8) & 0xFF), UInt8(right & 0xFF),
+                ])
+            case 28:
+                let mid = UInt8((((left >> 24) & 0x0F) << 4) | ((right >> 24) & 0x0F))
+                out.append(contentsOf: [
+                    UInt8((left >> 16) & 0xFF), UInt8((left >> 8) & 0xFF), UInt8(left & 0xFF),
+                    mid,
+                    UInt8((right >> 16) & 0xFF), UInt8((right >> 8) & 0xFF), UInt8(right & 0xFF),
+                ])
+            case 32:
+                out.append(contentsOf: [
+                    UInt8((left >> 24) & 0xFF), UInt8((left >> 16) & 0xFF), UInt8((left >> 8) & 0xFF), UInt8(left & 0xFF),
+                    UInt8((right >> 24) & 0xFF), UInt8((right >> 16) & 0xFF), UInt8((right >> 8) & 0xFF), UInt8(right & 0xFF),
+                ])
+            default:
+                preconditionFailure("Unsupported record size")
+            }
+        }
+
+        // 16-byte NUL separator + data section
+        out.append(contentsOf: [UInt8](repeating: 0, count: 16))
+        out.append(dataSection)
+
+        // Metadata marker + metadata map
+        out.append(contentsOf: [0xAB, 0xCD, 0xEF])
+        out.append(contentsOf: "MaxMind.com".utf8)
+        appendMapHeader(pairCount: 6, to: &out)
+        appendUTF8("binary_format_major_version", to: &out)
+        appendUInt16(2, to: &out)
+        appendUTF8("binary_format_minor_version", to: &out)
+        appendUInt16(0, to: &out)
+        appendUTF8("database_type", to: &out)
+        appendUTF8(databaseType, to: &out)
+        appendUTF8("ip_version", to: &out)
+        appendUInt16(ipVersion, to: &out)
+        appendUTF8("node_count", to: &out)
+        appendUInt32(nodeCount, to: &out)
+        appendUTF8("record_size", to: &out)
+        appendUInt16(recordSize, to: &out)
+
+        return out
+    }
+
+    private static func appendMapHeader(pairCount: Int, to data: inout Data) {
+        precondition(pairCount < 29)
+        data.append(UInt8((7 << 5) | pairCount))
+    }
+
+    private static func appendUTF8(_ text: String, to data: inout Data) {
+        let bytes = Array(text.utf8)
+        precondition(bytes.count < 29)
+        data.append(UInt8((2 << 5) | bytes.count))
+        data.append(contentsOf: bytes)
+    }
+
+    private static func appendPointer(offset: Int, to data: inout Data) {
+        precondition(offset < 2048)
+        let ctrl = UInt8((1 << 5) | ((offset >> 8) & 0x07))
+        data.append(ctrl)
+        data.append(UInt8(offset & 0xFF))
+    }
+
+    private static func appendBool(_ value: Bool, to data: inout Data) {
+        // Extended type 14 -> ext = 14 - 7 = 7
+        data.append(UInt8(value ? 1 : 0))
+        data.append(7)
+    }
+
+    private static func appendUInt16(_ value: UInt16, to data: inout Data) {
+        if value == 0 {
+            data.append(UInt8(5 << 5))
+        } else if value <= 0xFF {
+            data.append(UInt8((5 << 5) | 1))
+            data.append(UInt8(value))
+        } else {
+            data.append(UInt8((5 << 5) | 2))
+            data.append(UInt8(value >> 8))
+            data.append(UInt8(value & 0xFF))
+        }
+    }
+
+    private static func appendUInt32(_ value: UInt32, to data: inout Data) {
+        if value == 0 {
+            data.append(UInt8(6 << 5))
+            return
+        }
+        var bytes: [UInt8] = []
+        var remaining = value
+        while remaining > 0 {
+            bytes.append(UInt8(remaining & 0xFF))
+            remaining >>= 8
+        }
+        bytes.reverse()
+        data.append(UInt8((6 << 5) | bytes.count))
+        data.append(contentsOf: bytes)
     }
 }
