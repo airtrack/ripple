@@ -1,4 +1,3 @@
-import CoreText
 import Darwin
 import Foundation
 
@@ -76,18 +75,35 @@ public enum PeerRegion: Sendable, Equatable, Hashable {
         return String(scalars)
     }
 
-    public var presentation: PeerRegionPresentation {
-        presentation(emojiSupportCheck: FlagEmojiSupportCache.shared.canRender(countryCode:emoji:))
-    }
+    /// Standard flag emoji region codes that render reliably across all macOS regions
+    /// (excluding codes suppressed into missing glyphs on some hardware/regions such as TW,
+    /// as well as non-flag pseudo-codes like AP/A1/XX).
+    public static let supportedFlagCodes: Set<String> = [
+        "AC", "AD", "AE", "AF", "AG", "AI", "AL", "AM", "AO", "AQ", "AR", "AS", "AT", "AU", "AW", "AX",
+        "AZ", "BA", "BB", "BD", "BE", "BF", "BG", "BH", "BI", "BJ", "BL", "BM", "BN", "BO", "BQ", "BR",
+        "BS", "BT", "BV", "BW", "BY", "BZ", "CA", "CC", "CD", "CF", "CG", "CH", "CI", "CK", "CL", "CM",
+        "CN", "CO", "CP", "CQ", "CR", "CU", "CV", "CW", "CX", "CY", "CZ", "DE", "DG", "DJ", "DK", "DM",
+        "DO", "DZ", "EA", "EC", "EE", "EG", "EH", "ER", "ES", "ET", "EU", "FI", "FJ", "FK", "FM", "FO",
+        "FR", "GA", "GB", "GD", "GE", "GF", "GG", "GH", "GI", "GL", "GM", "GN", "GP", "GQ", "GR", "GS",
+        "GT", "GU", "GW", "GY", "HK", "HM", "HN", "HR", "HT", "HU", "IC", "ID", "IE", "IL", "IM", "IN",
+        "IO", "IQ", "IR", "IS", "IT", "JE", "JM", "JO", "JP", "KE", "KG", "KH", "KI", "KM", "KN", "KP",
+        "KR", "KW", "KY", "KZ", "LA", "LB", "LC", "LI", "LK", "LR", "LS", "LT", "LU", "LV", "LY", "MA",
+        "MC", "MD", "ME", "MF", "MG", "MH", "MK", "ML", "MM", "MN", "MO", "MP", "MQ", "MR", "MS", "MT",
+        "MU", "MV", "MW", "MX", "MY", "MZ", "NA", "NC", "NE", "NF", "NG", "NI", "NL", "NO", "NP", "NR",
+        "NU", "NZ", "OM", "PA", "PE", "PF", "PG", "PH", "PK", "PL", "PM", "PN", "PR", "PS", "PT", "PW",
+        "PY", "QA", "RE", "RO", "RS", "RU", "RW", "SA", "SB", "SC", "SD", "SE", "SG", "SH", "SI", "SJ",
+        "SK", "SL", "SM", "SN", "SO", "SR", "SS", "ST", "SV", "SX", "SY", "SZ", "TA", "TC", "TD", "TF",
+        "TG", "TH", "TJ", "TK", "TL", "TM", "TN", "TO", "TR", "TT", "TV", "TZ", "UA", "UG", "UM", "UN",
+        "US", "UY", "UZ", "VA", "VC", "VE", "VG", "VI", "VN", "VU", "WF", "WS", "XK", "YE", "YT", "ZA",
+        "ZM", "ZW",
+    ]
 
-    public func presentation(
-        emojiSupportCheck: (String, String) -> Bool
-    ) -> PeerRegionPresentation {
+    public var presentation: PeerRegionPresentation {
         switch self {
         case .country(let code):
             let normalized = code.uppercased()
-            if let emoji = Self.rawFlagEmoji(for: normalized),
-               emojiSupportCheck(normalized, emoji) {
+            if Self.supportedFlagCodes.contains(normalized),
+               let emoji = Self.rawFlagEmoji(for: normalized) {
                 return .flagEmoji(emoji)
             }
             return .codeBadge(normalized)
@@ -113,76 +129,6 @@ public enum PeerRegion: Sendable, Equatable, Hashable {
         case .unknown:
             return RippleL10n.string("Unknown Region")
         }
-    }
-}
-
-private final class FlagEmojiSupportCache: @unchecked Sendable {
-    static let shared = FlagEmojiSupportCache()
-
-    private let lock = NSLock()
-    private var cache: [String: Bool] = [:]
-
-    func canRender(countryCode: String, emoji: String) -> Bool {
-        lock.lock()
-        if let cached = cache[countryCode] {
-            lock.unlock()
-            return cached
-        }
-        lock.unlock()
-
-        let supported = Self.probeCoreText(emoji: emoji)
-
-        lock.lock()
-        cache[countryCode] = supported
-        lock.unlock()
-        return supported
-    }
-
-    /// Verifies that macOS's system font cascade ligates the 2 regional indicator scalars into
-    /// a single non-`.notdef` emoji glyph (rejecting unligated pairs like "AP"/"XX" or suppressed flags).
-    private static func probeCoreText(emoji: String) -> Bool {
-        guard let systemFont = CTFontCreateUIFontForLanguage(.system, 13, nil) else {
-            return false
-        }
-        let attributes: [NSAttributedString.Key: Any] = [
-            kCTFontAttributeName as NSAttributedString.Key: systemFont,
-        ]
-        let attributed = NSAttributedString(string: emoji, attributes: attributes)
-        let line = CTLineCreateWithAttributedString(attributed)
-        guard let runs = CTLineGetGlyphRuns(line) as? [CTRun],
-              runs.count == 1,
-              let run = runs.first,
-              CTRunGetGlyphCount(run) == 1 else {
-            return false
-        }
-
-        var glyph: CGGlyph = 0
-        CTRunGetGlyphs(run, CFRange(location: 0, length: 1), &glyph)
-        guard glyph != 0 else {
-            return false
-        }
-
-        guard let runAttrs = CTRunGetAttributes(run) as? [CFString: Any],
-              let fontObj = runAttrs[kCTFontAttributeName] else {
-            return false
-        }
-        let runFont = unsafeBitCast(fontObj as AnyObject, to: CTFont.self)
-        let postScriptName = CTFontCopyPostScriptName(runFont) as String
-        guard postScriptName.localizedCaseInsensitiveContains("Emoji") else {
-            return false
-        }
-
-        let cgFont = CTFontCopyGraphicsFont(runFont, nil)
-        if let glyphName = cgFont.name(for: glyph) as String? {
-            let lower = glyphName.lowercased()
-            if lower == ".notdef" || lower.contains("notdef") || lower.contains("tofu") {
-                return false
-            }
-        }
-
-        var bounds = CGRect.zero
-        _ = CTFontGetBoundingRectsForGlyphs(runFont, .default, &glyph, &bounds, 1)
-        return bounds.width > 0 && bounds.height > 0
     }
 }
 

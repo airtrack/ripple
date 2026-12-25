@@ -974,14 +974,14 @@ final class RippleCoreTests: XCTestCase {
         XCTAssertNil(PeerRegion.rawFlagEmoji(for: "A1"))
         XCTAssertNil(PeerRegion.rawFlagEmoji(for: "USA"))
 
+        XCTAssertEqual(PeerRegion.supportedFlagCodes.count, 258)
         XCTAssertEqual(PeerRegion.country(code: "US").presentation, .flagEmoji("🇺🇸"))
+        XCTAssertEqual(PeerRegion.country(code: "JP").presentation, .flagEmoji("🇯🇵"))
+        XCTAssertEqual(PeerRegion.country(code: "SA").presentation, .flagEmoji("🇸🇦"))
+        XCTAssertEqual(PeerRegion.country(code: "TW").presentation, .codeBadge("TW"))
         XCTAssertEqual(PeerRegion.country(code: "AP").presentation, .codeBadge("AP"))
         XCTAssertEqual(PeerRegion.country(code: "XX").presentation, .codeBadge("XX"))
         XCTAssertEqual(PeerRegion.country(code: "A1").presentation, .codeBadge("A1"))
-        XCTAssertEqual(
-            PeerRegion.country(code: "TW").presentation(emojiSupportCheck: { _, _ in false }),
-            .codeBadge("TW")
-        )
         XCTAssertEqual(PeerRegion.localNetwork.presentation, .symbol("network"))
         XCTAssertEqual(PeerRegion.unknown.presentation, .symbol("globe"))
 
